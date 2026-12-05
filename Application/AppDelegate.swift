@@ -439,6 +439,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             "tintPlaybackControls": true,
             "tintNowPlayingBackground": true,
             "playerBarBackgroundStyle": "Full width",
+            "lyricsTextSize": "standard",
             "discoverUpdateInterval": "weekly",
             "discoverTrackCount": DiscoverConfiguration.freshMusicTrackCount,
             "artistInfoPeriodicRefreshEnabled": false,
