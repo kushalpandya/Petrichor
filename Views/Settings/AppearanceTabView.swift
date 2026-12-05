@@ -25,6 +25,9 @@ struct AppearanceTabView: View {
     @AppStorage("miniPlayerAlwaysOnTop")
     private var miniPlayerAlwaysOnTop = false
 
+    @AppStorage("lyricsTextSize")
+    private var lyricsTextSize: LyricsTextSize = .standard
+
     @State private var showTrackInfoHelp = false
 
     /// Leading inset used to nest the options that depend on the master tint toggle.
@@ -86,6 +89,13 @@ struct AppearanceTabView: View {
                     )
                     .frame(width: 200)
                 }
+
+                Picker("Lyrics text size", selection: $lyricsTextSize) {
+                    ForEach(LyricsTextSize.allCases, id: \.self) { size in
+                        Text(size.displayName).tag(size)
+                    }
+                }
+                .help("Changes the size of lyrics in the main window, Mini Player, and Immersive mode")
 
                 Toggle("Tint interface with album artwork colors", isOn: $useArtworkColors)
                     .help("Applies a gradient background derived from album artwork colors across the app")

@@ -90,7 +90,8 @@ enum DiagnosticSnapshot {
                 "useArtworkColors": defaults.boolOrNull("useArtworkColors"),
                 "playerBarBackgroundStyle": defaults.stringOrNull("playerBarBackgroundStyle"),
                 "tintPlaybackControls": defaults.boolOrNull("tintPlaybackControls"),
-                "tintNowPlayingBackground": defaults.boolOrNull("tintNowPlayingBackground")
+                "tintNowPlayingBackground": defaults.boolOrNull("tintNowPlayingBackground"),
+                "lyricsTextSize": defaults.stringOrNull("lyricsTextSize")
             ],
             "library": [
                 "autoScanInterval": defaults.stringOrNull("autoScanInterval"),

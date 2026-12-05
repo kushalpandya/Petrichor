@@ -48,6 +48,14 @@ struct TrackLyricsContent: View {
     @EnvironmentObject var playbackManager: PlaybackManager
     @ObservedObject private var lyricsStore = LyricsStore.shared
 
+    @AppStorage("lyricsTextSize")
+    private var lyricsTextSize: LyricsTextSize = .standard
+
+    /// The host's base size scaled by the user's lyrics text size preference.
+    private var scaledFontSize: CGFloat {
+        fontSize * lyricsTextSize.scale
+    }
+
     @State private var lyricLines: [LyricLine] = []
     @State private var isLoading = true
     @State private var fetchFailed = false
@@ -96,7 +104,7 @@ struct TrackLyricsContent: View {
             ForEach([170.0, 130.0, 190.0, 110.0], id: \.self) { width in
                 Capsule()
                     .fill(inactiveColor)
-                    .frame(width: width, height: 13)
+                    .frame(width: width * lyricsTextSize.scale, height: 13 * lyricsTextSize.scale)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -140,20 +148,20 @@ struct TrackLyricsContent: View {
     private var lyricsContent: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: fontSize * 0.7) {
+                VStack(spacing: scaledFontSize * 0.7) {
                     ForEach(Array(lyricLines.enumerated()), id: \.offset) { index, line in
                         let isActive = hasTimedLyrics && currentLineIndex == index
                         let lyricText = line.text.isEmpty ? " " : line.text
 
                         ZStack {
                             Text(lyricText)
-                                .font(.system(size: fontSize))
+                                .font(.system(size: scaledFontSize))
                                 .foregroundColor(inactiveColor)
                                 .opacity(isActive ? 0.0 : 1.0)
                                 .accessibilityHidden(true)
 
                             Text(lyricText)
-                                .font(.system(size: fontSize, weight: .bold))
+                                .font(.system(size: scaledFontSize, weight: .bold))
                                 .foregroundColor(activeColor)
                                 .opacity(isActive ? 1.0 : 0.0)
                                 .accessibilityHidden(true)
@@ -161,7 +169,7 @@ struct TrackLyricsContent: View {
                         }
                         .scaleEffect(isActive ? 1.05 : 1.0)
                         .multilineTextAlignment(.center)
-                        .lineSpacing(6)
+                        .lineSpacing(6 * lyricsTextSize.scale)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(lyricText)
                         .id(index)
