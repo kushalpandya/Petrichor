@@ -34,11 +34,23 @@ extension PlaylistManager {
     
     /// Evaluate a single track against smart playlist criteria
     internal func evaluateTrackAgainstCriteria(_ track: Track, criteria: SmartPlaylistCriteria) -> Bool {
-        let results = criteria.rules.map { rule in
-            evaluateRule(track, rule: rule)
+        evaluateTrack(track, matchType: criteria.matchType, rules: criteria.rules, groups: criteria.groups)
+    }
+
+    /// Evaluate a group of rules and nested groups, recursing into subgroups.
+    private func evaluateTrack(
+        _ track: Track,
+        matchType: SmartPlaylistCriteria.MatchType,
+        rules: [SmartPlaylistCriteria.Rule],
+        groups: [SmartPlaylistCriteria.RuleGroup]
+    ) -> Bool {
+        let ruleResults = rules.map { evaluateRule(track, rule: $0) }
+        let groupResults = groups.map {
+            evaluateTrack(track, matchType: $0.matchType, rules: $0.rules, groups: $0.groups)
         }
-        
-        switch criteria.matchType {
+        let results = ruleResults + groupResults
+
+        switch matchType {
         case .all:
             return results.allSatisfy { $0 }
         case .any:
@@ -48,6 +60,14 @@ extension PlaylistManager {
     
     /// Evaluate a single rule against a track
     private func evaluateRule(_ track: Track, rule: SmartPlaylistCriteria.Rule) -> Bool {
+        // Negated operators are the affirmative rule inverted, as in the SQL backend.
+        if let affirmative = rule.condition.affirmativeTwin {
+            return !evaluateRule(
+                track,
+                rule: SmartPlaylistCriteria.Rule(field: rule.field, condition: affirmative, value: rule.value)
+            )
+        }
+
         switch rule.field {
         case "isFavorite":
             return evaluateBooleanRule(track.isFavorite, condition: rule.condition, value: rule.value)
@@ -149,6 +169,14 @@ extension PlaylistManager {
     
     private func evaluateDateRule(_ value: Date?, condition: SmartPlaylistCriteria.Condition, value ruleValue: String) -> Bool {
         guard let date = value else { return false }
+
+        if condition == .inLast {
+            guard let period = SmartPlaylistRelativeDate.parse(ruleValue),
+                  let cutoff = SmartPlaylistRelativeDate.cutoff(amount: period.amount, unit: period.unit) else {
+                return false
+            }
+            return date >= cutoff
+        }
         
         // Handle special case for "Xdays" format (e.g., "7days")
         if ruleValue.hasSuffix("days") {

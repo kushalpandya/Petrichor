@@ -117,6 +117,7 @@ struct Track: Identifiable, Equatable, Hashable, FetchableRecord, PersistableRec
         static let discNumber = Column("disc_number")
         static let albumId = Column("album_id")
         static let isDuplicate = Column("is_duplicate")
+        static let rating = Column("rating")
     }
     
     // MARK: - FetchableRecord

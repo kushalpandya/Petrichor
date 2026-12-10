@@ -30,6 +30,9 @@ struct SmartPlaylistCriteria: Codable, Equatable {
         case greaterThanOrEqual
         case lessThan
         case lessThanOrEqual
+        /// Date is within the last N days/weeks/months/years (value like "4weeks").
+        case inLast
+        case notInLast
 
         /// The affirmative operator this condition negates, or nil when it is affirmative.
         var affirmativeTwin: Condition? {
@@ -38,8 +41,15 @@ struct SmartPlaylistCriteria: Codable, Equatable {
             case .notContains: return .contains
             case .notStartsWith: return .startsWith
             case .notEndsWith: return .endsWith
+            case .notInLast: return .inLast
             default: return nil
             }
+        }
+
+        /// Whether the rule value is a relative period such as "4weeks" rather than an
+        /// absolute date.
+        var isRelativeDate: Bool {
+            self == .inLast || self == .notInLast
         }
     }
     
@@ -49,8 +59,36 @@ struct SmartPlaylistCriteria: Codable, Equatable {
         let value: String
     }
     
+    /// A nested set of rules and further nested groups, combined by its own match type.
+    /// This is what allows expressions such as
+    /// `(A) OR (B AND NOT C) OR ((D OR E) AND F)`.
+    struct RuleGroup: Codable, Equatable {
+        let matchType: MatchType
+        let rules: [Rule]
+        let groups: [RuleGroup]
+
+        init(matchType: MatchType = .all, rules: [Rule] = [], groups: [RuleGroup] = []) {
+            self.matchType = matchType
+            self.rules = rules
+            self.groups = groups
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case matchType, rules, groups
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            matchType = try container.decode(MatchType.self, forKey: .matchType)
+            rules = try container.decodeIfPresent([Rule].self, forKey: .rules) ?? []
+            groups = try container.decodeIfPresent([RuleGroup].self, forKey: .groups) ?? []
+        }
+    }
+
+    // The top level is itself a group: `matchType` combines `rules` and `groups`.
     let matchType: MatchType
     let rules: [Rule]
+    let groups: [RuleGroup]
     let limit: Int?  // Track count limit (e.g., 25 for "Top 25")
     let sortBy: String?  // "dateAdded", "lastPlayed", "playCount", etc.
     let sortAscending: Bool
@@ -62,6 +100,7 @@ struct SmartPlaylistCriteria: Codable, Equatable {
     init(
         matchType: MatchType = .all,
         rules: [Rule] = [],
+        groups: [RuleGroup] = [],
         limit: Int? = nil,
         sortBy: String? = nil,
         sortAscending: Bool = true,
@@ -69,6 +108,7 @@ struct SmartPlaylistCriteria: Codable, Equatable {
     ) {
         self.matchType = matchType
         self.rules = rules
+        self.groups = groups
         self.limit = limit
         self.sortBy = sortBy
         self.sortAscending = sortAscending
@@ -76,16 +116,17 @@ struct SmartPlaylistCriteria: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case matchType, rules, limit, sortBy, sortAscending, autoUpdate
+        case matchType, rules, groups, limit, sortBy, sortAscending, autoUpdate
     }
 
     // Custom decoder keeps backward compatibility: criteria persisted before
-    // `autoUpdate` existed (the built-in defaults and any user playlists) lack
-    // the key, so default it to `true` rather than failing to decode.
+    // `autoUpdate` or `groups` existed (the built-in defaults and any user playlists)
+    // lack the keys, so default them rather than failing to decode.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         matchType = try container.decode(MatchType.self, forKey: .matchType)
         rules = try container.decode([Rule].self, forKey: .rules)
+        groups = try container.decodeIfPresent([RuleGroup].self, forKey: .groups) ?? []
         limit = try container.decodeIfPresent(Int.self, forKey: .limit)
         sortBy = try container.decodeIfPresent(String.self, forKey: .sortBy)
         sortAscending = try container.decodeIfPresent(Bool.self, forKey: .sortAscending) ?? true
