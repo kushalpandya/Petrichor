@@ -468,6 +468,7 @@ struct PlaylistDetailView: View {
                 "duration": .duration,
                 "playCount": .playCount,
                 "lastPlayedDate": .lastPlayedDate,
+                "rating": .rating,
                 "trackNumber": .trackNumber,
                 "discNumber": .discNumber,
                 "filename": .filename,

@@ -77,6 +77,11 @@ struct SmartPlaylistCriteria: Codable, Equatable {
             case matchType, rules, groups
         }
 
+        /// Whether any rule in this group, or in a group below it, tests `field`.
+        func references(field: String) -> Bool {
+            rules.contains { $0.field == field } || groups.contains { $0.references(field: field) }
+        }
+
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             matchType = try container.decode(MatchType.self, forKey: .matchType)
@@ -117,6 +122,11 @@ struct SmartPlaylistCriteria: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case matchType, rules, groups, limit, sortBy, sortAscending, autoUpdate
+    }
+
+    /// Whether any rule, at any nesting level, tests `field` (e.g. "rating").
+    func references(field: String) -> Bool {
+        rules.contains { $0.field == field } || groups.contains { $0.references(field: field) }
     }
 
     // Custom decoder keeps backward compatibility: criteria persisted before

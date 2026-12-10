@@ -36,6 +36,10 @@ struct Track: Identifiable, Equatable, Hashable, FetchableRecord, PersistableRec
     var isFavorite: Bool = false
     var playCount: Int = 0
     var lastPlayedDate: Date?
+
+    // 1-5 star rating from the file's metadata; nil when unrated. Read-only projection,
+    // populated from the tracks table and not written back via `encode`.
+    var rating: Int?
     
     // Sorting fields
     var trackNumber: Int?
@@ -148,6 +152,7 @@ struct Track: Identifiable, Equatable, Hashable, FetchableRecord, PersistableRec
         isFavorite = row[Columns.isFavorite]
         playCount = row[Columns.playCount]
         lastPlayedDate = row[Columns.lastPlayedDate]
+        rating = row[Columns.rating]
         
         // Navigation fields
         albumArtist = row[Columns.albumArtist]
@@ -226,6 +231,13 @@ extension Track {
 // MARK: - Update Helpers
 
 extension Track {
+    /// Create a copy with an updated rating (nil clears it)
+    func withRating(_ rating: Int?) -> Track {
+        var copy = self
+        copy.rating = rating
+        return copy
+    }
+
     /// Create a copy with updated favorite status
     func withFavoriteStatus(_ isFavorite: Bool) -> Track {
         var copy = self
@@ -260,6 +272,7 @@ extension Track {
             Columns.isFavorite,
             Columns.playCount,
             Columns.lastPlayedDate,
+            Columns.rating,
             Columns.albumArtist,
             Columns.trackNumber,
             Columns.discNumber,
