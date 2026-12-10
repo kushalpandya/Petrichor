@@ -34,6 +34,7 @@ enum SmartField: String, CaseIterable, Identifiable {
     // Numeric fields
     case year
     case playCount
+    case rating
     case trackNumber
     case discNumber
     case duration
@@ -56,6 +57,7 @@ enum SmartField: String, CaseIterable, Identifiable {
         case .filename: return String(localized: "Full Path")
         case .year: return String(localized: "Year")
         case .playCount: return String(localized: "Play Count")
+        case .rating: return String(localized: "Rating")
         case .trackNumber: return String(localized: "Track Number")
         case .discNumber: return String(localized: "Disc Number")
         case .duration: return String(localized: "Duration")
@@ -69,7 +71,7 @@ enum SmartField: String, CaseIterable, Identifiable {
         switch self {
         case .title, .artist, .album, .albumArtist, .genre, .composer, .filename:
             return .text
-        case .year, .playCount, .trackNumber, .discNumber:
+        case .year, .playCount, .rating, .trackNumber, .discNumber:
             return .number
         case .duration:
             return .duration
@@ -95,13 +97,13 @@ enum SmartField: String, CaseIterable, Identifiable {
         case .number:
             // `year` is stored as text and only supports equals/greaterThan/lessThan reliably.
             if self == .year {
-                return [.equals, .greaterThan, .lessThan]
+                return [.equals, .notEquals, .greaterThan, .lessThan]
             }
-            return [.equals, .greaterThan, .greaterThanOrEqual, .lessThan, .lessThanOrEqual]
+            return [.equals, .notEquals, .greaterThan, .greaterThanOrEqual, .lessThan, .lessThanOrEqual]
         case .duration:
-            return [.equals, .greaterThan, .greaterThanOrEqual, .lessThan, .lessThanOrEqual]
+            return [.equals, .notEquals, .greaterThan, .greaterThanOrEqual, .lessThan, .lessThanOrEqual]
         case .date:
-            return [.equals, .greaterThan, .lessThan]
+            return [.equals, .greaterThan, .lessThan, .inLast, .notInLast]
         case .boolean:
             return [.equals]
         }
@@ -109,9 +111,18 @@ enum SmartField: String, CaseIterable, Identifiable {
 
     /// The value a freshly-added rule for this field starts with.
     var defaultValue: String {
+        defaultValue(for: operators.first ?? .equals)
+    }
+
+    /// The starting value for this field under a given operator. Date fields differ: a
+    /// relative operator ("in the last") takes a period like "7days", the others a calendar day.
+    func defaultValue(for condition: SmartPlaylistCriteria.Condition) -> String {
         switch valueKind {
         case .text, .number, .duration: return ""
-        case .date: return SmartPlaylistDate.string(from: Date())
+        case .date:
+            return condition.isRelativeDate
+                ? SmartPlaylistRelativeDate.string(amount: 7, unit: .days)
+                : SmartPlaylistDate.string(from: Date())
         case .boolean: return "true"
         }
     }
@@ -121,7 +132,7 @@ enum SmartField: String, CaseIterable, Identifiable {
     static var sortableFields: [SmartField] {
         [
             .dateAdded, .title, .artist, .album, .genre, .year,
-            .duration, .playCount, .lastPlayedDate, .trackNumber, .discNumber
+            .duration, .playCount, .rating, .lastPlayedDate, .trackNumber, .discNumber
         ]
     }
 }
@@ -142,6 +153,8 @@ extension SmartPlaylistCriteria.Condition {
         case .equals: return String(localized: "is on")
         case .greaterThan: return String(localized: "is after")
         case .lessThan: return String(localized: "is before")
+        case .inLast: return String(localized: "is in the last")
+        case .notInLast: return String(localized: "is not in the last")
         default: return rawValue
         }
     }
@@ -149,6 +162,7 @@ extension SmartPlaylistCriteria.Condition {
     private var numberLabel: String {
         switch self {
         case .equals: return String(localized: "is")
+        case .notEquals: return String(localized: "is not")
         case .greaterThan: return String(localized: "is greater than")
         case .greaterThanOrEqual: return String(localized: "is at least")
         case .lessThan: return String(localized: "is less than")
@@ -160,6 +174,7 @@ extension SmartPlaylistCriteria.Condition {
     private var durationLabel: String {
         switch self {
         case .equals: return String(localized: "is")
+        case .notEquals: return String(localized: "is not")
         case .greaterThan: return String(localized: "is longer than")
         case .greaterThanOrEqual: return String(localized: "is at least")
         case .lessThan: return String(localized: "is shorter than")
@@ -211,6 +226,51 @@ enum SmartPlaylistDate {
 
     static func string(from date: Date) -> String { formatter.string(from: date) }
     static func date(from string: String) -> Date? { formatter.date(from: string) }
+}
+
+/// Relative date periods ("in the last 4 weeks"), stored as `<amount><unit>`, e.g. "4weeks".
+/// "7days" is also the legacy format the built-in Recently Played playlist uses.
+enum SmartPlaylistRelativeDate {
+    enum Unit: String, CaseIterable, Identifiable {
+        case days, weeks, months, years
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .days: return String(localized: "days")
+            case .weeks: return String(localized: "weeks")
+            case .months: return String(localized: "months")
+            case .years: return String(localized: "years")
+            }
+        }
+
+        fileprivate var calendarComponent: Calendar.Component {
+            switch self {
+            case .days: return .day
+            case .weeks: return .weekOfYear
+            case .months: return .month
+            case .years: return .year
+            }
+        }
+    }
+
+    static func string(amount: Int, unit: Unit) -> String {
+        "\(amount)\(unit.rawValue)"
+    }
+
+    /// Parse "4weeks" into (4, .weeks). Returns nil for malformed or non-positive input.
+    static func parse(_ text: String) -> (amount: Int, unit: Unit)? {
+        let digits = text.prefix { $0.isNumber }
+        guard let amount = Int(digits), amount > 0,
+              let unit = Unit(rawValue: String(text.dropFirst(digits.count))) else { return nil }
+        return (amount, unit)
+    }
+
+    /// The moment `amount` units before `now`; a rolling window, not calendar-day aligned.
+    static func cutoff(amount: Int, unit: Unit, from now: Date = Date()) -> Date? {
+        Calendar.current.date(byAdding: unit.calendarComponent, value: -amount, to: now)
+    }
 }
 
 /// Conversions between the H:MM:SS text shown in the duration editor and the raw

@@ -23,6 +23,10 @@ struct TrackTableView: View {
     @State private var sortedTracks: [Track] = []
     @State private var artistTrackSections: [ArtistTrackSection] = []
     @State private var trackFavorites: [Int64: Bool] = [:]
+    /// Ratings keyed by track ID (0 = unrated). Like `trackFavorites`, this is read directly
+    /// by the cell closures: mutating a row inside `sortedTracks` keeps its identity, so
+    /// the Table doesn't redraw that row's cells on its own.
+    @State private var trackRatings: [Int64: Int] = [:]
     @State private var sortGeneration = 0
     @State private var artistGroupingGeneration = 0
     @FocusState private var isTableFocused: Bool
@@ -107,6 +111,7 @@ struct TrackTableView: View {
                     sortGeneration += 1
                     sortedTracks = []
                     trackFavorites = [:]
+                    trackRatings = [:]
                     return
                 }
 
@@ -126,6 +131,12 @@ struct TrackTableView: View {
                     newTracks.compactMap { track in
                         guard let trackId = track.trackId else { return nil }
                         return (trackId, track.isFavorite)
+                    }
+                )
+                trackRatings = Dictionary(uniqueKeysWithValues:
+                    newTracks.compactMap { track in
+                        guard let trackId = track.trackId else { return nil }
+                        return (trackId, track.rating ?? 0)
                     }
                 )
             }
@@ -168,6 +179,9 @@ struct TrackTableView: View {
             .onReceive(NotificationCenter.default.publisher(for: .trackFavoriteStatusChanged)) { notification in
                 handleTrackFavoriteStatusChanged(notification)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .trackRatingChanged)) { notification in
+                handleTrackRatingChanged(notification)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .createPlaylistFromSelection)) { _ in
                 if !selection.isEmpty {
                     let selectedTracks = displayedTracks.filter { selection.contains($0.id) }
@@ -208,6 +222,17 @@ struct TrackTableView: View {
                 }
                 .width(15)
                 .customizationID("favorite")
+                .defaultVisibility(.hidden)
+
+                // Rating
+                TableColumn("Rating", value: \.sortableRating) { track in
+                    RatingStarsCell(rating: displayedRating(track)) { newRating in
+                        playlistManager.setRating(newRating, for: track)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .width(min: 70, ideal: 80)
+                .customizationID("rating")
                 .defaultVisibility(.hidden)
                 
                 // Disc Number
@@ -319,6 +344,30 @@ struct TrackTableView: View {
                 }
                 .width(min: 100)
                 .customizationID("dateAdded")
+                .defaultVisibility(.hidden)
+
+                // Last Played
+                TableColumn("Last Played", value: \.sortableLastPlayedDate) { track in
+                    Text(track.lastPlayedDate.map(formatLastPlayed) ?? "")
+                        .font(isCurrentTrack(track) ? Self.currentTrackFont : Self.trackFont)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .width(min: 100)
+                .customizationID("lastPlayedDate")
+                .defaultVisibility(.hidden)
+
+                // Play Count
+                TableColumn("Plays", value: \.playCount) { track in
+                    Text(track.playCount > 0 ? String(track.playCount) : "")
+                        .font(isCurrentTrack(track) ? Self.currentTrackFont : Self.trackFont)
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .width(min: 40)
+                .customizationID("playCount")
                 .defaultVisibility(.hidden)
                 
                 // Duration
@@ -587,6 +636,25 @@ struct TrackTableView: View {
 }
 
 private extension TrackTableView {
+    func handleTrackRatingChanged(_ notification: Notification) {
+        guard let updatedTrack = notification.userInfo?["track"] as? Track,
+              let trackId = updatedTrack.trackId,
+              let index = sortedTracks.firstIndex(where: { $0.trackId == trackId }) else { return }
+
+        trackRatings[trackId] = updatedTrack.rating ?? 0
+        sortGeneration += 1
+
+        if TrackSortField.detect(from: sortOrder) == .rating {
+            // New array so the Table refreshes after the re-sort (see the favorites handler).
+            var updatedTracks = sortedTracks
+            updatedTracks[index].rating = updatedTrack.rating
+            sortedTracks = updatedTracks.sorted(using: sortOrder)
+        } else {
+            sortedTracks[index].rating = updatedTrack.rating
+        }
+        rebuildArtistTrackSections()
+    }
+
     func rebuildArtistTrackSections() {
         artistGroupingGeneration += 1
         let generation = artistGroupingGeneration
@@ -653,6 +721,17 @@ private extension TrackTableView {
         Self.dateFormatter.string(from: date)
     }
 
+    static let lastPlayedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    func formatLastPlayed(_ date: Date) -> String {
+        Self.lastPlayedFormatter.string(from: date)
+    }
+
     func playAlbum(_ albumTracks: [Track]) {
         guard let firstTrack = albumTracks.first else { return }
         playlistManager.isShuffleEnabled = false
@@ -675,6 +754,11 @@ private extension TrackTableView {
     func isFavorite(_ track: Track) -> Bool {
         guard let trackId = track.trackId else { return track.isFavorite }
         return trackFavorites[trackId] ?? track.isFavorite
+    }
+
+    func displayedRating(_ track: Track) -> Int? {
+        guard let trackId = track.trackId, let rating = trackRatings[trackId] else { return track.rating }
+        return rating > 0 ? rating : nil
     }
 }
 
@@ -924,5 +1008,62 @@ extension Track {
     
     var sortableIsFavorite: Int {
         isFavorite ? 0 : 1
+    }
+
+    /// Unrated tracks sort as 0 stars.
+    var sortableRating: Int {
+        rating ?? 0
+    }
+}
+
+/// Row of five clickable stars. Click a star to set that rating; click the star matching
+/// the current rating to clear it. Unrated tracks show nothing until the row is hovered.
+struct RatingStarsCell: View {
+    let rating: Int?
+    let onSet: (Int?) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovering = false
+    @State private var hoveredStar: Int?
+
+    private var current: Int { rating ?? 0 }
+
+    /// Bright green in light mode (#22C52A, deliberately not pure #00FF00), where yellow
+    /// stars wash out on a white background; the usual yellow in dark mode.
+    private var filledColor: Color {
+        colorScheme == .light ? Color(red: 0.133, green: 0.773, blue: 0.166) : .yellow
+    }
+
+    /// Stars to draw as filled: the hover preview while pointing at one, else the rating.
+    private var displayed: Int { hoveredStar ?? current }
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(1...5, id: \.self) { star in
+                Button {
+                    onSet(star == current ? nil : star)
+                } label: {
+                    Image(systemName: star <= displayed ? "star.fill" : "star")
+                        .font(.system(size: 10))
+                        .foregroundColor(star <= displayed ? filledColor : .secondary.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside {
+                        hoveredStar = star
+                    } else if hoveredStar == star {
+                        hoveredStar = nil
+                    }
+                }
+                .help(star == current
+                      ? String(localized: "Clear rating")
+                      : String(localized: "\(star) of 5 stars"))
+            }
+        }
+        // Unrated tracks stay visually quiet until hovered; the invisible stars still
+        // occupy the row so hovering them reveals the control.
+        .opacity(current > 0 || isHovering ? 1 : 0)
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
     }
 }

@@ -71,6 +71,62 @@ extension PlaylistManager {
         }
     }
 
+    /// Set (1-5) or clear (nil) the rating of one or more tracks.
+    func setRating(_ rating: Int?, for tracks: [Track]) {
+        Task {
+            for track in tracks {
+                await updateTrackRating(track: track, rating: rating)
+            }
+        }
+    }
+
+    func setRating(_ rating: Int?, for track: Track) {
+        setRating(rating, for: [track])
+    }
+
+    func updateTrackRating(track: Track, rating: Int?) async {
+        guard let trackId = track.trackId else {
+            Logger.error("Cannot update rating - track has no database ID")
+            return
+        }
+        if let rating, !(1...5).contains(rating) {
+            Logger.error("Ignoring out-of-range rating: \(rating)")
+            return
+        }
+        guard let dbManager = libraryManager?.databaseManager else { return }
+
+        let updatedTrack = track.withRating(rating)
+
+        do {
+            try await dbManager.updateTrackRating(trackId: trackId, rating: rating)
+            Logger.info("Updated rating for track: \(track.title) to \(rating.map(String.init) ?? "none")")
+
+            await handleTrackPropertyUpdate(updatedTrack)
+
+            await MainActor.run {
+                NotificationCenter.default.post(
+                    name: .trackRatingChanged,
+                    object: nil,
+                    userInfo: ["track": updatedTrack]
+                )
+            }
+
+            updateSmartPlaylistCounts()
+
+            // Auto-updating smart playlists that filter on rating may gain or lose this track.
+            let ratingPlaylists = playlists.filter {
+                $0.type == .smart
+                    && ($0.smartCriteria?.autoUpdate ?? true)
+                    && ($0.smartCriteria?.references(field: "rating") ?? false)
+            }
+            for playlist in ratingPlaylists {
+                await loadSmartPlaylistTracks(playlist)
+            }
+        } catch {
+            Logger.error("Failed to update rating: \(error)")
+        }
+    }
+
     /// Add or remove a track from any playlist (handles both regular and smart playlists)
     func updateTrackInPlaylist(track: Track, playlist: Playlist, add: Bool) {
         Task {

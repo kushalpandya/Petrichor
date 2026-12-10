@@ -319,6 +319,9 @@ extension Notification.Name {
     static let trackTableSortChanged = Notification.Name("trackTableSortChanged")
     static let trackTableRowSizeChanged = Notification.Name("trackTableRowSizeChanged")
     static let trackFavoriteStatusChanged = Notification.Name("trackFavoriteStatusChanged")
+    /// Posted after a track's rating is changed by the user; `userInfo["track"]` is the
+    /// updated `Track`.
+    static let trackRatingChanged = Notification.Name("trackRatingChanged")
     /// Posted once a play has been recorded for a track (play_count incremented and
     /// last_played_date written), so listening-history-derived views can invalidate.
     static let trackPlayCountUpdated = Notification.Name("trackPlayCountUpdated")
