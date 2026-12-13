@@ -62,6 +62,19 @@ struct ContentView: View {
     private var nowPlayingLyricsLayout: NowPlayingLyricsLayout = .split
     @State private var rightSidebarContent: RightSidebarContent = .none
     @State private var isImmersiveActive = false
+    // 0 = player bar only, 1 = full now-playing surface. Drives the bar-expands-
+    // upward transition, independent of the page's insertion.
+    @State private var nowPlayingReveal: CGFloat = 0
+    @State private var isClosingNowPlaying = false
+    @State private var barCoverFrame: CGRect = .zero
+    @State private var pageCoverFrame: CGRect = .zero
+    @State private var displayedCoverFrame: CGRect = .zero
+    @State private var isCoverOnPage = false
+    @State private var isCoverAnimating = false
+    @State private var coverAnimationGeneration = 0
+    @State private var coverOpacity: Double = 1
+    @State private var coverFadeGeneration = 0
+    @State private var pendingPageCoverPlacement = false
     // Toolbar state captured before immersive hides it, so closing restores it.
     @State private var immersiveToolbarWasVisible = true
     @State private var pendingLibraryFilter: LibraryFilterRequest?
@@ -92,14 +105,10 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack {
-            // One continuous artwork backdrop behind the page and the player bar.
-            // The page draws no background of its own while it is presented.
-            if isImmersiveActive {
-                nowPlayingBackdrop
-            }
-
-            VStack(spacing: 0) {
+        // The artwork surface is a background of the main VStack. Keeping the
+        // GeometryReader in the background preserves the window's content size
+        // (windowResizability(.contentSize)); a root GeometryReader would collapse it.
+        VStack(spacing: 0) {
             if !isImmersiveActive {
                 Divider()
             }
@@ -109,30 +118,88 @@ struct ContentView: View {
             // whole window.
             ZStack {
                 mainContentArea
-                    .opacity(isImmersiveActive ? 0 : 1)
+                    .opacity(1 - nowPlayingReveal)
                     .allowsHitTesting(!isImmersiveActive)
 
                 if isImmersiveActive {
                     ImmersiveView(
-                        isPresented: $isImmersiveActive,
-                        artwork: NowPlayingArtwork.image(for: playbackManager.nowPlayingSource),
+                        isPresented: Binding(
+                            get: { isImmersiveActive },
+                            set: { isPresented in
+                                if isPresented {
+                                    openImmersive()
+                                } else {
+                                    closeImmersive()
+                                }
+                            }
+                        ),
                         gradient: nowPlayingGradient,
-                        trackID: playbackManager.nowPlayingSource?.id,
                         isDarkMode: colorScheme == .dark,
                         drawsBackground: false
                     )
-                    .transition(.move(edge: .bottom))
+                    .opacity(nowPlayingReveal)
                     .zIndex(1)
                 }
             }
 
             playerControls
-                .frame(height: showsPlayerBar ? 110 : 0, alignment: .bottom)
+                .frame(height: playerBarHeight, alignment: .bottom)
                 .clipped()
-                .opacity(showsPlayerBar ? 1 : 0)
-                .allowsHitTesting(showsPlayerBar)
-                .animation(.easeInOut(duration: 0.3), value: showsPlayerBar)
+                .opacity(playerBarHeight > 0.5 ? 1 : 0)
+                .allowsHitTesting(playerBarHeight > 0.5)
+                .animation(.easeInOut(duration: 0.3), value: playerBarHeight)
                 .animation(.easeInOut(duration: 0.3), value: libraryManager.folders.isEmpty)
+        }
+        .background {
+            GeometryReader { geo in
+                nowPlayingSurface(in: geo.size)
+                    .preference(key: ContentSizePreferenceKey.self, value: geo.size)
+            }
+        }
+        .coordinateSpace(name: nowPlayingCoverSpace)
+        .onPreferenceChange(ContentSizePreferenceKey.self) { size in
+            barCoverFrame = finalBarCoverFrame(for: size)
+            if !isCoverOnPage, !isCoverAnimating {
+                displayedCoverFrame = barCoverFrame
+            }
+        }
+        .onPreferenceChange(NowPlayingPageCoverFrameKey.self) { frame in
+            guard frame.width > 0 else { return }
+            pageCoverFrame = frame
+            if pendingPageCoverPlacement {
+                pendingPageCoverPlacement = false
+                animateCover(to: frame, isPage: true)
+            } else if isCoverOnPage, !isCoverAnimating {
+                displayedCoverFrame = frame
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            NowPlayingCoverLayer(frame: displayedCoverFrame)
+                .opacity(coverOpacity)
+                .allowsHitTesting(false)
+        }
+        .onChange(of: nowPlayingLyricsLayout) { _, layout in
+            guard isImmersiveActive else { return }
+            pendingPageCoverPlacement = false
+            let targetIsPage = layout == .split
+            let targetFrame = targetIsPage ? pageCoverFrame : barCoverFrame
+            guard targetFrame.width > 0 else { return }
+
+            // Full-width <-> split never moves the cover. Fade the current slot out,
+            // swap the slot while invisible, then fade in at the destination. This
+            // gives the cover a transition without a flight or a second ghost cover.
+            isCoverOnPage = targetIsPage
+            coverFadeGeneration += 1
+            let generation = coverFadeGeneration
+            withAnimation(.easeOut(duration: 0.12)) {
+                coverOpacity = 0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                guard generation == coverFadeGeneration else { return }
+                displayedCoverFrame = targetFrame
+                withAnimation(.easeIn(duration: 0.18)) {
+                    coverOpacity = 1
+                }
             }
         }
         .onKeyPress(.space) {
@@ -290,9 +357,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .toggleImmersivePlayer)) { _ in
             guard playbackManager.hasPlayableContent || isImmersiveActive else { return }
             if isImmersiveActive {
-                withAnimation(.easeInOut(duration: AnimationDuration.immersiveTransition)) {
-                    isImmersiveActive = false
-                }
+                closeImmersive()
             } else {
                 openImmersive()
             }
@@ -317,11 +382,54 @@ struct ContentView: View {
     /// animation visibly reflows the lyrics.
     private func openImmersive() {
         guard !isImmersiveActive else { return }
-        immersiveToolbarWasVisible = WindowManager.shared.mainWindow?.toolbar?.isVisible ?? true
-        WindowManager.shared.mainWindow?.toolbar?.isVisible = false
+        MainWindowFrameKeeper.capture()
+        let window = WindowManager.shared.mainWindow
+        immersiveToolbarWasVisible = window?.toolbar?.isVisible ?? true
+        if let window, immersiveToolbarWasVisible {
+            TitlebarTransition.fadeOutToolbar(in: window)
+            // Let the content area settle at its no-toolbar height before the page
+            // measures the cover; otherwise the titlebar transition shifts the
+            // split cover target by half the toolbar delta.
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+        }
 
-        withAnimation(.easeInOut(duration: AnimationDuration.immersiveTransition)) {
-            isImmersiveActive = true
+        isClosingNowPlaying = false
+        pendingPageCoverPlacement = false
+        if nowPlayingLyricsLayout == .split {
+            if pageCoverFrame.width > 0 {
+                animateCover(to: pageCoverFrame, isPage: true)
+            } else {
+                pendingPageCoverPlacement = true
+            }
+        } else {
+            isCoverOnPage = false
+            displayedCoverFrame = barCoverFrame
+        }
+        nowPlayingReveal = 0
+        isImmersiveActive = true
+        withAnimation(.easeInOut(duration: 0.4)) {
+            nowPlayingReveal = 1
+        }
+        MainWindowFrameKeeper.restoreIfNeeded(after: 0.45)
+    }
+
+    private func closeImmersive() {
+        guard isImmersiveActive, !isClosingNowPlaying else { return }
+        pendingPageCoverPlacement = false
+        if isCoverOnPage {
+            animateCover(to: barCoverFrame, isPage: false)
+        }
+        isClosingNowPlaying = true
+        MainWindowFrameKeeper.capture()
+        withAnimation(.easeInOut(duration: 0.4)) {
+            nowPlayingReveal = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard isImmersiveActive, nowPlayingReveal == 0 else { return }
+            isImmersiveActive = false
+            isClosingNowPlaying = false
+            MainWindowFrameKeeper.restoreIfNeeded(after: 0.05)
         }
     }
 
@@ -460,7 +568,18 @@ struct ContentView: View {
     /// The bar is visible in the normal window and in full-width lyrics, but hidden
     /// in the split page where the artwork and transport live inside the page.
     private var showsPlayerBar: Bool {
-        !isImmersiveActive || nowPlayingLyricsLayout == .fullWidth
+        !isImmersiveActive || (nowPlayingLyricsLayout == .fullWidth && playbackManager.currentTrack != nil)
+    }
+
+    /// Split mode's bar shrinks as the now-playing surface grows; full-width mode
+    /// keeps the bar at its normal height.
+    private var playerBarHeight: CGFloat {
+        if isImmersiveActive,
+           nowPlayingLyricsLayout == .split,
+           playbackManager.currentTrack != nil {
+            return 110 * (1 - nowPlayingReveal)
+        }
+        return showsPlayerBar ? 110 : 0
     }
 
     private var nowPlayingGradient: [Color] {
@@ -482,10 +601,41 @@ struct ContentView: View {
         return average <= 0.55
     }
 
-    /// Shared artwork backdrop for the page and the bar. The page and bar both draw
-    /// transparent content while this is presented, so the bar blends into exactly
-    /// the same gradient as the lyrics above it.
-    private var nowPlayingBackdrop: some View {
+    private var showsPlayerControls: Bool {
+        libraryManager.isLocalLibraryReady || !radioManager.stations.isEmpty
+    }
+
+    /// The single artwork surface behind the page and the bar. In the normal window
+    /// it sits exactly behind the bar; opening the page animates it from the bar's
+    /// rect to the full window, so the transition reads as the bar expanding upward.
+    private func nowPlayingSurface(in size: CGSize) -> some View {
+        let barHeight = min(110, size.height)
+        let barRect = CGRect(
+            x: 0,
+            y: max(0, size.height - barHeight),
+            width: size.width,
+            height: barHeight
+        )
+        let fullRect = CGRect(origin: .zero, size: size)
+        let reveal = nowPlayingReveal
+        let rect = CGRect(
+            x: barRect.minX + (fullRect.minX - barRect.minX) * reveal,
+            y: barRect.minY + (fullRect.minY - barRect.minY) * reveal,
+            width: barRect.width + (fullRect.width - barRect.width) * reveal,
+            height: barRect.height + (fullRect.height - barRect.height) * reveal
+        )
+
+        return Group {
+            if showsPlayerControls || isImmersiveActive || nowPlayingReveal > 0 {
+                nowPlayingSurfaceContent
+                    .frame(width: max(1, rect.width), height: max(1, rect.height))
+                    .position(x: rect.midX, y: rect.midY)
+                    .animation(.easeInOut(duration: 0.4), value: nowPlayingReveal)
+            }
+        }
+    }
+
+    private var nowPlayingSurfaceContent: some View {
         ZStack {
             if !nowPlayingGradient.isEmpty {
                 Color.black
@@ -498,6 +648,37 @@ struct ContentView: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .animation(.easeInOut(duration: AnimationDuration.standardDuration), value: nowPlayingGradient)
+    }
+
+    /// Stable destination for the bar cover. Using the layout constants instead of
+    /// a live anchor keeps the target from moving while the bar height animates.
+    private func finalBarCoverFrame(for size: CGSize) -> CGRect {
+        guard size.height > 0 else { return .zero }
+        let side: CGFloat = 76
+        let barHeight: CGFloat = 110
+        let y = max(0, size.height - barHeight + (barHeight - side) / 2)
+        return CGRect(x: 20, y: y, width: side, height: side)
+    }
+
+    private func animateCover(to frame: CGRect, isPage: Bool) {
+        guard frame.width > 0 else { return }
+        coverFadeGeneration += 1
+        coverOpacity = 1
+        coverAnimationGeneration += 1
+        let generation = coverAnimationGeneration
+        isCoverOnPage = isPage
+        isCoverAnimating = true
+        withAnimation(.easeInOut(duration: 0.32)) {
+            displayedCoverFrame = frame
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+            guard generation == coverAnimationGeneration else { return }
+            isCoverAnimating = false
+            let settled = isPage ? pageCoverFrame : barCoverFrame
+            if settled.width > 0 {
+                displayedCoverFrame = settled
+            }
+        }
     }
 
     @ViewBuilder private var playerControls: some View {
@@ -895,6 +1076,42 @@ class WindowManager {
     }
 
     private init() {}
+}
+
+// MARK: - Window Frame Keeper
+
+/// The now-playing transition hides the toolbar and moves the bar between the page
+/// and the window bottom. macOS can nudge the window frame while those change; this
+/// captures the frame before a transition and restores only if it actually moved.
+@MainActor
+enum MainWindowFrameKeeper {
+    private static var savedFrame: NSRect?
+    private static var generation = 0
+
+    static func capture() {
+        generation += 1
+        savedFrame = WindowManager.shared.mainWindow?.frame
+    }
+
+    static func restoreIfNeeded(after delay: TimeInterval = 0.4) {
+        guard let frame = savedFrame else { return }
+        let capturedGeneration = generation
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard capturedGeneration == generation,
+                  let window = WindowManager.shared.mainWindow else { return }
+
+            savedFrame = nil
+            let current = window.frame
+            let moved = abs(current.origin.x - frame.origin.x) > 0.5
+                || abs(current.origin.y - frame.origin.y) > 0.5
+                || abs(current.width - frame.width) > 0.5
+                || abs(current.height - frame.height) > 0.5
+            if moved {
+                window.setFrame(frame, display: true)
+            }
+        }
+    }
 }
 
 // MARK: - Preview

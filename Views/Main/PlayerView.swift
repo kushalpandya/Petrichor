@@ -161,19 +161,21 @@ struct PlayerView: View {
             PlayerStationArtView(artworkID: station.artworkCacheID, artworkData: station.artworkData)
                 .equatable()
         } else {
-            let trackArtworkInfo = playbackManager.currentTrack.map { track in
-                TrackArtworkInfo(id: track.id, artworkData: track.artworkData)
-            }
-
-            PlayerAlbumArtView(
-                trackInfo: trackArtworkInfo,
-                contextMenuItems: currentTrackContextMenuItems
-            ) {
-                guard playbackManager.hasPlayableContent else { return }
-                NotificationCenter.default.post(name: .openNowPlaying, object: nil)
-            }
-            .equatable()
-            .help("Open Now Playing")
+            // The artwork image is drawn by ContentView's non-interactive cover
+            // layer. This well keeps the bar layout and owns the bar cover's
+            // clicking/context menu so the layer can pass all hits through to the
+            // bar and page controls.
+            Color.clear
+                .frame(width: 76, height: 76)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard playbackManager.hasPlayableContent else { return }
+                    NotificationCenter.default.post(name: .openNowPlaying, object: nil)
+                }
+                .contextMenu {
+                    TrackContextMenuContent(items: currentTrackContextMenuItems)
+                }
+                .help("Open Now Playing")
         }
     }
 
@@ -700,35 +702,6 @@ struct FavoriteButtonView: View, Equatable {
     }
 }
 
-struct TrackArtworkInfo: Equatable {
-    let id: UUID
-    let artworkData: Data?
-
-    static func == (lhs: TrackArtworkInfo, rhs: TrackArtworkInfo) -> Bool {
-        lhs.id == rhs.id
-    }
-}
-
-struct PlayerAlbumArtView: View, Equatable {
-    let trackInfo: TrackArtworkInfo?
-    let contextMenuItems: [ContextMenuItem]
-    let onTap: (() -> Void)?
-
-    static func == (lhs: PlayerAlbumArtView, rhs: PlayerAlbumArtView) -> Bool {
-        lhs.trackInfo == rhs.trackInfo
-    }
-
-    var body: some View {
-        AlbumArtworkImage(artworkData: trackInfo?.artworkData)
-            .onTapGesture {
-                onTap?()
-            }
-            .contextMenu {
-                TrackContextMenuContent(items: contextMenuItems)
-            }
-    }
-}
-
 struct AlbumArtworkImage: View {
     let artworkData: Data?
     var placeholderIcon: String = Icons.musicNote
@@ -799,7 +772,6 @@ struct ControlButtonStyle: ButtonStyle {
 #Preview {
     struct PreviewWrapper: View {
         @State private var rightSidebarContent: RightSidebarContent = .none
-
         var body: some View {
             let coordinator = AppCoordinator()
             PlayerView(

@@ -38,7 +38,7 @@ struct TrackLyricsView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            TrackLyricsContent()
+            TrackLyricsContent(blurInactiveLines: false)
         }
     }
 
@@ -76,10 +76,19 @@ struct TrackLyricsContent: View {
     var inactiveColor: Color = .secondary
     /// Row alignment. The now-playing page uses leading; compact hosts center.
     var alignment: LyricsTextAlignment = .center
+    /// The main-window sidebar keeps every line crisp; the now-playing page blurs
+    /// lines with their distance from the active one.
+    var blurInactiveLines: Bool = true
+    /// Paused for the short split/full-width layout animation so the 20 Hz clock
+    /// does not compete with the cover/lyrics movement.
+    var isSuspended: Bool = false
     /// Optional maximum width for the lyric column (used by full-width lyrics).
     var maxContentWidth: CGFloat? = nil
     /// Horizontal inset around the lyric column.
     var horizontalPadding: CGFloat = 20
+    /// Changes when the host animates the lyric frame. Re-centres the active line
+    /// after the new frame has settled without resetting the view's state.
+    var layoutToken: Int = 0
 
     @EnvironmentObject var libraryManager: LibraryManager
     @EnvironmentObject var playbackManager: PlaybackManager
@@ -90,6 +99,8 @@ struct TrackLyricsContent: View {
     @State private var fetchFailed = false
     @State private var currentLineIndex: Int = -1
     @State private var hasTimedLyrics: Bool = false
+    @State private var isUserScrolling = false
+    @State private var userScrollResumeWork: DispatchWorkItem?
 
     /// 20 Hz local playhead. The published `currentTime` only ticks twice a second
     /// while lyrics are visible, which left the highlight visibly behind the vocal;
@@ -131,13 +142,17 @@ struct TrackLyricsContent: View {
         // 20 Hz engine clock below is the source of truth; the published value can be
         // up to 500 ms stale and would briefly revert a line that just advanced.
         .onReceive(playbackManager.playbackProgressState.$currentTime) { newTime in
-            guard !playbackManager.isPlaying else { return }
+            guard !isSuspended, !playbackManager.isPlaying else { return }
             updateCurrentLine(for: newTime)
         }
         // While playing, poll the engine clock at 20 Hz so line changes land on the
         // timestamp instead of waiting for the next 500 ms progress publication.
         .onReceive(lyricClock) { _ in
-            guard playbackManager.isPlaying else { return }
+            guard !isSuspended, playbackManager.isPlaying else { return }
+            updateCurrentLine(for: playbackManager.actualCurrentTime)
+        }
+        .onChange(of: isSuspended) { _, suspended in
+            guard !suspended else { return }
             updateCurrentLine(for: playbackManager.actualCurrentTime)
         }
         .onChange(of: playbackManager.isPlaying) { _, isPlaying in
@@ -223,15 +238,31 @@ struct TrackLyricsContent: View {
                 }
             }
             .onChange(of: currentLineIndex) { _, newIndex in
-                guard hasTimedLyrics, newIndex >= 0 else { return }
+                guard !isUserScrolling, hasTimedLyrics, newIndex >= 0 else { return }
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                     proxy.scrollTo(newIndex, anchor: .center)
                 }
             }
             .onChange(of: maxContentWidth) { _, _ in
+                guard !isUserScrolling else { return }
                 DispatchQueue.main.async {
                     scrollToCurrentLine(proxy, animated: false)
                 }
+            }
+            .onChange(of: layoutToken) { _, _ in
+                // Wait for the split/full-width frame animation to settle, then
+                // bring the active line back to the centre of the new frame.
+                guard !isUserScrolling else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    guard !isUserScrolling else { return }
+                    scrollToCurrentLine(proxy, animated: true)
+                }
+            }
+            .onScrollPhaseChange { _, phase in
+                handleScrollPhase(phase, proxy: proxy)
+            }
+            .onDisappear {
+                userScrollResumeWork?.cancel()
             }
         }
     }
@@ -272,10 +303,24 @@ struct TrackLyricsContent: View {
         }
         .lineSpacing(4)
         .padding(.vertical, 1)
+        .blur(radius: blurRadius(for: index))
+        .animation(.easeOut(duration: 0.18), value: currentLineIndex)
+        .animation(.easeOut(duration: 0.2), value: blurInactiveLines)
+        .animation(.easeOut(duration: 0.2), value: isUserScrolling)
         .animation(.easeOut(duration: 0.12), value: isActive)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel(for: line))
         .id(index)
+    }
+
+    /// Non-active lines blur progressively with their distance from the line
+    /// currently being sung. Untimed lyrics stay sharp.
+    private func blurRadius(for index: Int) -> CGFloat {
+        guard blurInactiveLines, !isUserScrolling, hasTimedLyrics, currentLineIndex >= 0 else {
+            return 0
+        }
+        let distance = abs(index - currentLineIndex)
+        return min(4.5, CGFloat(distance) * 0.75)
     }
 
     private func accessibilityLabel(for line: LyricLine) -> String {
@@ -283,6 +328,36 @@ struct TrackLyricsContent: View {
             return line.text
         }
         return "\(line.text), \(translation)"
+    }
+
+    /// While the user is browsing lyrics, keep the rows sharp and let their
+    /// scroll position win. When they stop, resume the auto-scroll after a short
+    /// idle and turn the distance blur back on with it.
+    private func handleScrollPhase(_ phase: ScrollPhase, proxy: ScrollViewProxy) {
+        switch phase {
+        case .tracking, .interacting, .decelerating:
+            isUserScrolling = true
+            scheduleAutoScrollResume(proxy)
+        case .idle:
+            if isUserScrolling {
+                scheduleAutoScrollResume(proxy)
+            }
+        case .animating:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    private func scheduleAutoScrollResume(_ proxy: ScrollViewProxy) {
+        userScrollResumeWork?.cancel()
+        let work = DispatchWorkItem {
+            guard isUserScrolling else { return }
+            isUserScrolling = false
+            scrollToCurrentLine(proxy, animated: true)
+        }
+        userScrollResumeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
     }
 
     private func scrollToCurrentLine(_ proxy: ScrollViewProxy, animated: Bool) {
