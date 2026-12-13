@@ -552,7 +552,7 @@ struct ImmersiveView: View {
 
     private func beginLayoutAnimation() {
         isAnimatingLayout = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + NowPlayingTransition.layoutSettle) {
             isAnimatingLayout = false
         }
     }
@@ -560,13 +560,14 @@ struct ImmersiveView: View {
     private func toggle(_ target: ImmersivePanel) {
         // Leaving full width also animates the player bar back in; match that longer
         // transition so the page and the bar do not move on different clocks.
-        let duration = lyricsLayout == .fullWidth ? NowPlayingTransition.chrome : AnimationDuration.standardDuration
-        if lyricsLayout == .fullWidth {
+        let leavingFullWidth = lyricsLayout == .fullWidth
+        let duration = leavingFullWidth ? NowPlayingTransition.chrome : AnimationDuration.standardDuration
+        if leavingFullWidth {
             MainWindowFrameKeeper.capture()
             beginLayoutAnimation()
         }
         withAnimation(.easeInOut(duration: duration)) {
-            if lyricsLayout == .fullWidth {
+            if leavingFullWidth {
                 // The queue/lyrics controls need the split layout; leaving full
                 // width also brings the artwork/transport back into the page.
                 lyricsLayout = .split
@@ -575,7 +576,7 @@ struct ImmersiveView: View {
                 panel = (panel == target) ? .none : target
             }
         }
-        if duration == NowPlayingTransition.chrome {
+        if leavingFullWidth {
             MainWindowFrameKeeper.restoreIfNeeded(after: NowPlayingTransition.reveal)
         }
     }

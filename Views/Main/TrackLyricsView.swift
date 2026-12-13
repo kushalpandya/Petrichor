@@ -253,7 +253,7 @@ struct TrackLyricsContent: View {
                 // Wait for the split/full-width frame animation to settle, then
                 // bring the active line back to the centre of the new frame.
                 guard !isUserScrolling else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + NowPlayingTransition.lyricCentering) {
                     guard !isUserScrolling else { return }
                     scrollToCurrentLine(proxy, animated: true)
                 }

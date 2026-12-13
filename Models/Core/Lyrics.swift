@@ -278,6 +278,12 @@ extension LyricLine {
         var lastTimedGroupIndices: [Int] = []
 
         for entry in entries {
+            // Timed credit/section lines are metadata, not lyric originals.
+            guard !isNonLyricMetadata(entry.text) else {
+                lastTimedGroupIndices = []
+                continue
+            }
+
             if entry.isReference {
                 guard !entry.text.isEmpty, !lastTimedGroupIndices.isEmpty else { continue }
                 for index in lastTimedGroupIndices where grouped.indices.contains(index) {
@@ -294,7 +300,9 @@ extension LyricLine {
                let previousIndex = lastTimedGroupIndices.first,
                grouped.indices.contains(previousIndex),
                abs(grouped[previousIndex].startTime - firstTimestamp) < 0.001,
-               !entry.text.isEmpty {
+               !entry.text.isEmpty,
+               !isNonLyricMetadata(entry.text),
+               !isNonLyricMetadata(grouped[previousIndex].text) {
                 if grouped[previousIndex].text == entry.text {
                     // A duplicated timed line (same text, same time) adds no value.
                     continue

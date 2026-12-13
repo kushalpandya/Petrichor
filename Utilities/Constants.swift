@@ -230,6 +230,16 @@ enum NowPlayingTransition {
     static let reveal: TimeInterval = 0.4
     /// Chrome, panel, and full-width layout changes.
     static let chrome: TimeInterval = 0.3
+    /// Root cover cross-fade between the bar and page slots.
+    static let coverFadeOut: TimeInterval = 0.12
+    static let coverFadeIn: TimeInterval = 0.18
+    /// Root cover flight and its slightly longer settle window.
+    static let coverFlight: TimeInterval = 0.32
+    static let coverSettle: TimeInterval = 0.34
+    /// Outer layout-animation window; lyric centering runs inside it.
+    static let layoutSettle: TimeInterval = 0.45
+    /// Active-line centering timer used within `layoutSettle`.
+    static let lyricCentering: TimeInterval = 0.35
 }
 
 // MARK: - Animation Durations

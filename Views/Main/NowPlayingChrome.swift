@@ -94,13 +94,13 @@ extension ContentView {
             isCoverOnPage = targetIsPage
             coverFadeGeneration += 1
             let generation = coverFadeGeneration
-            withAnimation(.easeOut(duration: 0.12)) {
+            withAnimation(.easeOut(duration: NowPlayingTransition.coverFadeOut)) {
                 coverOpacity = 0
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + NowPlayingTransition.coverFadeOut) {
                 guard generation == coverFadeGeneration else { return }
                 displayedCoverFrame = targetFrame
-                withAnimation(.easeIn(duration: 0.18)) {
+                withAnimation(.easeIn(duration: NowPlayingTransition.coverFadeIn)) {
                     coverOpacity = 1
                 }
             }
@@ -141,7 +141,7 @@ extension ContentView {
         withAnimation(.easeInOut(duration: NowPlayingTransition.reveal)) {
             nowPlayingReveal = 1
         }
-        MainWindowFrameKeeper.restoreIfNeeded(after: 0.45)
+        MainWindowFrameKeeper.restoreIfNeeded(after: NowPlayingTransition.layoutSettle)
     }
 
     func closeImmersive() {
@@ -398,10 +398,10 @@ extension ContentView {
         let generation = coverAnimationGeneration
         isCoverOnPage = isPage
         isCoverAnimating = true
-        withAnimation(.easeInOut(duration: 0.32)) {
+        withAnimation(.easeInOut(duration: NowPlayingTransition.coverFlight)) {
             displayedCoverFrame = frame
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + NowPlayingTransition.coverSettle) {
             guard generation == coverAnimationGeneration else { return }
             isCoverAnimating = false
             let settled = isPage ? pageCoverFrame : barCoverFrame
