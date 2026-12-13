@@ -124,6 +124,15 @@ extension PetrichorApp {
             Divider()
             checkForUpdatesMenuItem()
         }
+        
+        CommandGroup(after: .sidebar) {
+            Button {
+                NotificationCenter.default.post(name: .toggleTrackInfo, object: nil)
+            } label: {
+                Text("Show Info")
+            }
+            .keyboardShortcut("i", modifiers: .command)
+        }
     }
     
     private func aboutMenuItem() -> some View {

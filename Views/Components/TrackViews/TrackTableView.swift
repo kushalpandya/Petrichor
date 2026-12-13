@@ -21,6 +21,12 @@ struct TrackTableView: View {
     
     @State private var selection: Set<Track.ID> = []
     @State private var sortedTracks: [Track] = []
+    @AppStorage("selectionFollowsPlayback")
+    private var selectionFollowsPlayback = false
+    /// Set around a programmatic selection change so it doesn't steal keyboard focus.
+    @State private var selectionChangeIsFromPlayback = false
+    /// Bumped to scroll the selected row into view (see `TableScrollHelper`).
+    @State private var scrollToSelectionToken = 0
     @State private var artistTrackSections: [ArtistTrackSection] = []
     @State private var trackFavorites: [Int64: Bool] = [:]
     /// Ratings keyed by track ID (0 = unrated). Like `trackFavorites`, this is read directly
@@ -59,6 +65,27 @@ struct TrackTableView: View {
     private static let currentTrackTitleFont = Font.system(size: 13, weight: .bold)
 
     var body: some View {
+        // The long modifier chain lives in `trackTable`; the selection-follow modifiers are
+        // kept out of it because one more modifier there exceeds the type checker's limits.
+        trackTable
+            .background(TableScrollHelper(trigger: scrollToSelectionToken))
+            .onChange(of: playbackManager.currentTrack?.id) {
+                followPlayback()
+            }
+            .onChange(of: selectionFollowsPlayback) { _, enabled in
+                if enabled { followPlayback() }
+            }
+            .onDisappear {
+                // Don't leave this table's selection behind for Cmd+I.
+                NotificationCenter.default.post(
+                    name: .trackSelectionChanged,
+                    object: nil,
+                    userInfo: ["tracks": [Track]()]
+                )
+            }
+    }
+
+    private var trackTable: some View {
         tableView
             .focused($isTableFocused)
             .contextMenu(forSelectionType: Track.ID.self) { selectedIDs in
@@ -141,8 +168,7 @@ struct TrackTableView: View {
                 )
             }
             .onChange(of: selection) { oldValue, newValue in
-                guard oldValue != newValue, !newValue.isEmpty else { return }
-                isTableFocused = true
+                handleSelectionChange(from: oldValue, to: newValue)
             }
             .onChange(of: sortedTracks) {
                 rebuildArtistTrackSections()
@@ -737,6 +763,36 @@ private extension TrackTableView {
         playlistManager.isShuffleEnabled = false
         playlistManager.currentQueueSource = queueSource
         playlistManager.playTrack(firstTrack, fromTracks: albumTracks)
+    }
+
+    private func handleSelectionChange(from oldValue: Set<Track.ID>, to newValue: Set<Track.ID>) {
+        guard oldValue != newValue else { return }
+        let fromPlayback = selectionChangeIsFromPlayback
+        selectionChangeIsFromPlayback = false
+        postSelectionChanged()
+        guard !newValue.isEmpty, !fromPlayback else { return }
+        isTableFocused = true
+    }
+
+    private func postSelectionChanged() {
+        let selected = sortedTracks.filter { selection.contains($0.id) }
+        NotificationCenter.default.post(
+            name: .trackSelectionChanged,
+            object: nil,
+            userInfo: ["tracks": selected]
+        )
+    }
+
+    /// "Selection follows playback": select the playing track when it is in this view.
+    private func followPlayback() {
+        guard selectionFollowsPlayback,
+              let match = sortedTracks.first(where: { isCurrentTrack($0) }),
+              selection != [match.id]
+        else { return }
+
+        selectionChangeIsFromPlayback = true
+        selection = [match.id]
+        scrollToSelectionToken += 1
     }
 
     func isCurrentTrack(_ track: Track) -> Bool {
