@@ -327,6 +327,7 @@ extension Notification.Name {
     static let focusSearchField = Notification.Name("FocusSearchField")
 
     static let toggleImmersivePlayer = Notification.Name("ToggleImmersivePlayer")
+    static let openNowPlaying = Notification.Name("OpenNowPlaying")
 }
 
 // MARK: - Icon Helpers

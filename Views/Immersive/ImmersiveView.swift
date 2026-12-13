@@ -10,13 +10,26 @@
 import SwiftUI
 import AppKit
 
-private enum ImmersivePanel: String {
+enum ImmersivePanel: String {
     case none
     case queue
     case lyrics
 }
 
-private let immersivePanelStateKey = "immersivePanelState"
+let immersivePanelStateKey = "immersivePanelState"
+
+/// How the now-playing page arranges the artwork/controls and lyrics.
+enum NowPlayingLyricsLayout: String, CaseIterable, Identifiable {
+    /// Artwork and transport on the left, lyrics on the right. The page fills the
+    /// window and the player bar is hidden while this mode is active.
+    case split
+    /// Lyrics take the full width; artwork and transport live in the player bar.
+    case fullWidth
+
+    var id: String { rawValue }
+}
+
+let immersiveLyricsLayoutStateKey = "immersiveLyricsLayout"
 
 private struct ImmersiveLayout {
     let scale: CGFloat
@@ -61,6 +74,8 @@ struct ImmersiveView: View {
 
     @AppStorage(immersivePanelStateKey)
     private var panel: ImmersivePanel = .none
+    @AppStorage(immersiveLyricsLayoutStateKey)
+    private var lyricsLayout: NowPlayingLyricsLayout = .split
     @State private var cachedArtwork: NSImage?
     @State private var currentTrackId: UUID?
     @State private var gradientColors: [Color] = []
@@ -156,7 +171,9 @@ struct ImmersiveView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
+        // Split mode fills the whole window (the player bar is hidden). Full-width
+        // lyrics stop above the player bar, which carries the artwork and transport.
+        .ignoresSafeArea(edges: lyricsLayout == .fullWidth ? .top : .all)
         .background(escapeKeyCatcher)
         .onExitCommand { close() }
         .onAppear {
@@ -202,7 +219,7 @@ struct ImmersiveView: View {
                 Color(nsColor: .windowBackgroundColor)
             }
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: lyricsLayout == .fullWidth ? .top : .all)
     }
 
     // MARK: - Content
@@ -210,18 +227,41 @@ struct ImmersiveView: View {
     private func content(in geo: GeometryProxy) -> some View {
         let layout = makeLayout(for: geo.size)
 
-        return HStack(alignment: .center, spacing: layout.spacing) {
-            nowPlayingColumn(layout: layout)
+        return Group {
+            if lyricsLayout == .fullWidth {
+                fullWidthLyrics(layout: layout, size: geo.size)
+            } else {
+                HStack(alignment: .center, spacing: layout.spacing) {
+                    nowPlayingColumn(layout: layout)
 
-            if effectivePanel != .none {
-                panelBox(layout: layout)
-                    .frame(width: layout.blockWidth, height: layout.blockHeight)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    if effectivePanel != .none {
+                        panelBox(layout: layout)
+                            .frame(width: layout.blockWidth, height: layout.blockHeight)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .padding(layout.padding)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(layout.padding)
         .animation(.easeInOut(duration: AnimationDuration.standardDuration), value: effectivePanel)
+        // Keep this in step with the player bar's height animation in ContentView.
+        .animation(.easeInOut(duration: 0.3), value: lyricsLayout)
+    }
+
+    private func fullWidthLyrics(layout: ImmersiveLayout, size: CGSize) -> some View {
+        TrackLyricsContent(
+            fontSize: layout.lyricsFontSize * 1.1,
+            activeColor: adaptiveText,
+            inactiveColor: adaptiveText.opacity(0.55),
+            alignment: .leading,
+            // Keep long lines readable on wide windows; the column itself is
+            // centered by TrackLyricsContent while the text stays leading-aligned.
+            maxContentWidth: min(760 * layout.scale, max(320, size.width - layout.padding * 2)),
+            horizontalPadding: layout.padding
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .transition(.opacity)
     }
 
     private func makeLayout(for size: CGSize) -> ImmersiveLayout {
@@ -341,7 +381,8 @@ struct ImmersiveView: View {
             TrackLyricsContent(
                 fontSize: layout.lyricsFontSize,
                 activeColor: adaptiveText,
-                inactiveColor: adaptiveText.opacity(0.55)
+                inactiveColor: adaptiveText.opacity(0.55),
+                alignment: .leading
             )
         case .none:
             EmptyView()
@@ -382,7 +423,7 @@ struct ImmersiveView: View {
     private var floatingToolbar: some View {
         HStack(spacing: 4) {
             PanelToolbarButton(
-                isActive: effectivePanel == .queue,
+                isActive: lyricsLayout == .split && effectivePanel == .queue,
                 isEnabled: playbackManager.canShowCompactPlaybackQueue,
                 activeTint: artworkTint,
                 activeHelp: String(localized: "Hide Queue"),
@@ -395,14 +436,31 @@ struct ImmersiveView: View {
             )
 
             PanelToolbarButton(
-                isActive: effectivePanel == .lyrics,
+                isActive: lyricsLayout == .fullWidth || effectivePanel == .lyrics,
                 isEnabled: hasCurrentTrack && !hasStation,
                 activeTint: artworkTint,
-                activeHelp: String(localized: "Hide Lyrics"),
+                activeHelp: lyricsLayout == .fullWidth
+                    ? String(localized: "Exit Full-Width Lyrics")
+                    : String(localized: "Hide Lyrics"),
                 inactiveHelp: String(localized: "Show Lyrics"),
                 action: { toggle(.lyrics) },
                 label: {
                     Image(Icons.customLyrics)
+                }
+            )
+
+            PanelToolbarButton(
+                isActive: lyricsLayout == .fullWidth,
+                isEnabled: hasCurrentTrack && !hasStation,
+                activeTint: artworkTint,
+                activeHelp: String(localized: "Exit Full-Width Lyrics"),
+                inactiveHelp: String(localized: "Full-Width Lyrics"),
+                action: { toggleFullWidth() },
+                label: {
+                    Image(systemName: lyricsLayout == .fullWidth
+                        ? "arrow.down.right.and.arrow.up.left"
+                        : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 13, weight: .medium))
                 }
             )
 
@@ -445,8 +503,26 @@ struct ImmersiveView: View {
     // MARK: - Actions
 
     private func toggle(_ target: ImmersivePanel) {
-        withAnimation(.easeInOut(duration: AnimationDuration.standardDuration)) {
-            panel = (panel == target) ? .none : target
+        // Leaving full width also animates the player bar back in; match that longer
+        // transition so the page and the bar do not move on different clocks.
+        let duration = lyricsLayout == .fullWidth ? 0.3 : AnimationDuration.standardDuration
+        withAnimation(.easeInOut(duration: duration)) {
+            if lyricsLayout == .fullWidth {
+                // The queue/lyrics controls need the split layout; leaving full
+                // width also brings the artwork/transport back into the page.
+                lyricsLayout = .split
+                panel = target
+            } else {
+                panel = (panel == target) ? .none : target
+            }
+        }
+    }
+
+    private func toggleFullWidth() {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            lyricsLayout = lyricsLayout == .fullWidth ? .split : .fullWidth
+            // Coming back to split should always land on the lyrics panel.
+            panel = .lyrics
         }
     }
 

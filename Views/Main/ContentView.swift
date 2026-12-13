@@ -56,6 +56,10 @@ struct ContentView: View {
     @State private var showingSettings = false
     @AppStorage(mainWindowPanelStateKey)
     private var mainWindowPanelState: MainWindowPanelState = .none
+    @AppStorage(immersivePanelStateKey)
+    private var nowPlayingPanel: ImmersivePanel = .none
+    @AppStorage(immersiveLyricsLayoutStateKey)
+    private var nowPlayingLyricsLayout: NowPlayingLyricsLayout = .split
     @State private var rightSidebarContent: RightSidebarContent = .none
     @State private var isImmersiveActive = false
     // Toolbar state captured before immersive hides it, so closing restores it.
@@ -89,11 +93,39 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
-            // Main Content Area with Queue
-            mainContentArea
+            if !isImmersiveActive {
+                Divider()
+            }
+            // Main content + the now-playing page. The player bar stays a sibling
+            // below the page so full-width lyrics can hand the artwork/transport
+            // back to it; in split mode the bar collapses and the page fills the
+            // whole window.
+            ZStack {
+                mainContentArea
+
+                if isImmersiveActive {
+                    ImmersiveView(
+                        isPresented: $isImmersiveActive,
+                        artwork: NowPlayingArtwork.image(for: playbackManager.nowPlayingSource),
+                        gradient: NowPlayingArtwork.gradient(
+                            for: playbackManager.nowPlayingSource,
+                            isDark: colorScheme == .dark,
+                            enabled: useArtworkColors && tintNowPlayingBackground
+                        ),
+                        trackID: playbackManager.nowPlayingSource?.id,
+                        isDarkMode: colorScheme == .dark
+                    )
+                    .transition(.move(edge: .bottom))
+                    .zIndex(1)
+                }
+            }
 
             playerControls
+                .frame(height: showsPlayerBar ? 110 : 0, alignment: .bottom)
+                .clipped()
+                .opacity(showsPlayerBar ? 1 : 0)
+                .allowsHitTesting(showsPlayerBar)
+                .animation(.easeInOut(duration: 0.3), value: showsPlayerBar)
                 .animation(.easeInOut(duration: 0.3), value: libraryManager.folders.isEmpty)
         }
         .onKeyPress(.space) {
@@ -111,22 +143,6 @@ struct ContentView: View {
             return .ignored
         }
         .frame(minWidth: 1100, minHeight: 600)
-        .overlay {
-            if isImmersiveActive {
-                ImmersiveView(
-                    isPresented: $isImmersiveActive,
-                    artwork: NowPlayingArtwork.image(for: playbackManager.nowPlayingSource),
-                    gradient: NowPlayingArtwork.gradient(
-                        for: playbackManager.nowPlayingSource,
-                        isDark: colorScheme == .dark,
-                        enabled: useArtworkColors && tintNowPlayingBackground
-                    ),
-                    trackID: playbackManager.nowPlayingSource?.id,
-                    isDarkMode: colorScheme == .dark
-                )
-                .transition(.move(edge: .bottom))
-            }
-        }
         .onChange(of: isImmersiveActive) { _, active in
             guard !active else { return }
 
@@ -274,21 +290,31 @@ struct ContentView: View {
                 openImmersive()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .openNowPlaying)) { _ in
+            guard playbackManager.hasPlayableContent else { return }
+            // Clicking the bar artwork always opens the split page. If the page is
+            // already open in full width, this brings the artwork/controls back and
+            // hides the bar again.
+            withAnimation(.easeInOut(duration: AnimationDuration.standardDuration)) {
+                nowPlayingPanel = .lyrics
+                nowPlayingLyricsLayout = .split
+            }
+            if !isImmersiveActive {
+                openImmersive()
+            }
+        }
     }
 
-    /// Opens immersive mode, hiding the toolbar only once the cover animation finishes
-    /// so its reflow stays hidden behind immersive (hiding earlier reveals a jump).
+    /// Opens the now-playing page. The toolbar is hidden before the page is inserted
+    /// so the page lays out at its final size; otherwise hiding it after the slide
+    /// animation visibly reflows the lyrics.
     private func openImmersive() {
+        guard !isImmersiveActive else { return }
         immersiveToolbarWasVisible = WindowManager.shared.mainWindow?.toolbar?.isVisible ?? true
+        WindowManager.shared.mainWindow?.toolbar?.isVisible = false
+
         withAnimation(.easeInOut(duration: AnimationDuration.immersiveTransition)) {
             isImmersiveActive = true
-        }
-        // Hide the toolbar after the cover animation via a timed dispatch rather than
-        // withAnimation's completion handler, which fires unreliably on macOS 14.
-        DispatchQueue.main.asyncAfter(deadline: .now() + AnimationDuration.immersiveTransition) {
-            if isImmersiveActive {
-                WindowManager.shared.mainWindow?.toolbar?.isVisible = false
-            }
         }
     }
 
@@ -422,6 +448,12 @@ struct ContentView: View {
         case .none:
             EmptyView()
         }
+    }
+
+    /// The bar is visible in the normal window and in full-width lyrics, but hidden
+    /// in the split page where the artwork and transport live inside the page.
+    private var showsPlayerBar: Bool {
+        !isImmersiveActive || nowPlayingLyricsLayout == .fullWidth
     }
 
     @ViewBuilder private var playerControls: some View {

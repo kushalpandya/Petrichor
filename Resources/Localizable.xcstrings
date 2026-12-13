@@ -9752,6 +9752,39 @@
           }
         }
       }
+    },
+    "Full-Width Lyrics" : {
+      "comment" : "Shows lyrics across the full width of the now-playing page.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全宽歌词"
+          }
+        }
+      }
+    },
+    "Exit Full-Width Lyrics" : {
+      "comment" : "Returns full-width lyrics to the split now-playing layout.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出全宽歌词"
+          }
+        }
+      }
+    },
+    "Open Now Playing" : {
+      "comment" : "Opens the now-playing page with artwork, controls, and lyrics.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开正在播放"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

@@ -164,15 +164,11 @@ struct PlayerView: View {
                 trackInfo: trackArtworkInfo,
                 contextMenuItems: currentTrackContextMenuItems
             ) {
-                if let currentTrack = playbackManager.currentTrack {
-                    NotificationCenter.default.post(
-                        name: NSNotification.Name("ShowTrackInfo"),
-                        object: nil,
-                        userInfo: ["track": currentTrack]
-                    )
-                }
+                guard playbackManager.hasPlayableContent else { return }
+                NotificationCenter.default.post(name: .openNowPlaying, object: nil)
             }
             .equatable()
+            .help("Open Now Playing")
         }
     }
 
