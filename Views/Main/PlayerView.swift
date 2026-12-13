@@ -59,6 +59,8 @@ struct PlayerView: View {
 
     @AppStorage("showTrackTechnicalInfo")
     private var showTrackTechnicalInfo = true
+    @AppStorage("selectionFollowsPlayback")
+    private var selectionFollowsPlayback = false
 
     @AppStorage("tintPlaybackControls")
     private var tintPlaybackControls = true
@@ -124,7 +126,7 @@ struct PlayerView: View {
             albumArtwork
             trackDetails
         }
-        .frame(width: 320, alignment: .leading)
+        .frame(width: 352, alignment: .leading)
     }
 
     /// Sized so the progress bar keeps its full width; narrower windows still compress
@@ -142,11 +144,12 @@ struct PlayerView: View {
         HStack(spacing: 12) {
             lyricsButton
             volumeControl
+            followPlaybackButton
             queueButton
             miniPlayerButton
             immersiveButton
         }
-        .frame(width: 320, alignment: .trailing)
+        .frame(width: 352, alignment: .trailing)
     }
 
     // MARK: - Left Section Components
@@ -380,6 +383,26 @@ struct PlayerView: View {
                     .animation(.easeInOut(duration: 0.1), value: displayedVolume)
             }
         }
+    }
+
+    private var followPlaybackButton: some View {
+        Button(action: {
+            selectionFollowsPlayback.toggle()
+        }, label: {
+            Image(systemName: Icons.followPlayback)
+                .font(.system(size: 16))
+                .foregroundColor(selectionFollowsPlayback ? .white : .secondary)
+                .frame(width: 32, height: 32)
+                .background(
+                    Circle()
+                        .fill(selectionFollowsPlayback ? controlTint : Color.secondary.opacity(0.1))
+                )
+        })
+        .buttonStyle(PlainButtonStyle())
+        .hoverEffect(scale: 1.1)
+        .help(selectionFollowsPlayback
+              ? String(localized: "Selection Follows Playback: On")
+              : String(localized: "Selection Follows Playback: Off"))
     }
 
     private var queueButton: some View {

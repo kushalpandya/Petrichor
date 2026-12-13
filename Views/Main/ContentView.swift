@@ -57,6 +57,7 @@ struct ContentView: View {
     @AppStorage(mainWindowPanelStateKey)
     private var mainWindowPanelState: MainWindowPanelState = .none
     @State private var rightSidebarContent: RightSidebarContent = .none
+    @State private var selectedTracks: [Track] = []
     @State private var isImmersiveActive = false
     // Toolbar state captured before immersive hides it, so closing restores it.
     @State private var immersiveToolbarWasVisible = true
@@ -143,7 +144,9 @@ struct ContentView: View {
             selectedTab: $selectedTab,
             pendingLibraryFilter: $pendingLibraryFilter,
             selectedHomeSidebarItem: $selectedHomeSidebarItem,
-            showTrackDetail: showTrackDetail
+            showTrackDetail: showTrackDetail,
+            toggleTrackInfo: toggleTrackInfo,
+            selectionChanged: handleSelectionChanged
         )
         .onChange(of: playbackManager.currentTrack?.id) { oldId, _ in
             if case .trackDetail(let currentDetailTrack) = rightSidebarContent,
@@ -532,6 +535,24 @@ struct ContentView: View {
         rightSidebarContent = .trackDetail(track)
     }
 
+    /// Cmd+I: close the Track Info panel if it's open, otherwise open it for the selected
+    /// track (the first, when several are selected) or, with no selection, the playing track.
+    private func toggleTrackInfo() {
+        if case .trackDetail = rightSidebarContent {
+            rightSidebarContent = .none
+        } else if let track = selectedTracks.first ?? playbackManager.currentTrack {
+            rightSidebarContent = .trackDetail(track)
+        }
+    }
+
+    /// Keeps an open Track Info panel on the newly selected track. The panel shows one track,
+    /// so it only follows a single selection.
+    private func handleSelectionChanged(_ tracks: [Track]) {
+        selectedTracks = tracks
+        guard case .trackDetail = rightSidebarContent, tracks.count == 1 else { return }
+        rightSidebarContent = .trackDetail(tracks[0])
+    }
+
     private func isCurrentlyEditingText() -> Bool {
         guard let firstResponder = NSApp.keyWindow?.firstResponder else {
             return false
@@ -631,9 +652,17 @@ extension View {
         selectedTab: Binding<Sections>,
         pendingLibraryFilter: Binding<LibraryFilterRequest?>,
         selectedHomeSidebarItem: Binding<HomeSidebarItem?>,
-        showTrackDetail: @escaping (Track) -> Void
+        showTrackDetail: @escaping (Track) -> Void,
+        toggleTrackInfo: @escaping () -> Void,
+        selectionChanged: @escaping ([Track]) -> Void
     ) -> some View {
         self
+            .onReceive(NotificationCenter.default.publisher(for: .toggleTrackInfo)) { _ in
+                toggleTrackInfo()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .trackSelectionChanged)) { notification in
+                selectionChanged(notification.userInfo?["tracks"] as? [Track] ?? [])
+            }
             .onReceive(NotificationCenter.default.publisher(for: .focusSearchField)) { _ in
                 shouldFocusSearch.wrappedValue.toggle()
             }
