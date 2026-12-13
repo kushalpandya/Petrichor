@@ -92,7 +92,14 @@ struct ContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        ZStack {
+            // One continuous artwork backdrop behind the page and the player bar.
+            // The page draws no background of its own while it is presented.
+            if isImmersiveActive {
+                nowPlayingBackdrop
+            }
+
+            VStack(spacing: 0) {
             if !isImmersiveActive {
                 Divider()
             }
@@ -102,18 +109,17 @@ struct ContentView: View {
             // whole window.
             ZStack {
                 mainContentArea
+                    .opacity(isImmersiveActive ? 0 : 1)
+                    .allowsHitTesting(!isImmersiveActive)
 
                 if isImmersiveActive {
                     ImmersiveView(
                         isPresented: $isImmersiveActive,
                         artwork: NowPlayingArtwork.image(for: playbackManager.nowPlayingSource),
-                        gradient: NowPlayingArtwork.gradient(
-                            for: playbackManager.nowPlayingSource,
-                            isDark: colorScheme == .dark,
-                            enabled: useArtworkColors && tintNowPlayingBackground
-                        ),
+                        gradient: nowPlayingGradient,
                         trackID: playbackManager.nowPlayingSource?.id,
-                        isDarkMode: colorScheme == .dark
+                        isDarkMode: colorScheme == .dark,
+                        drawsBackground: false
                     )
                     .transition(.move(edge: .bottom))
                     .zIndex(1)
@@ -127,6 +133,7 @@ struct ContentView: View {
                 .allowsHitTesting(showsPlayerBar)
                 .animation(.easeInOut(duration: 0.3), value: showsPlayerBar)
                 .animation(.easeInOut(duration: 0.3), value: libraryManager.folders.isEmpty)
+            }
         }
         .onKeyPress(.space) {
             if isCurrentlyEditingText() {
@@ -456,14 +463,67 @@ struct ContentView: View {
         !isImmersiveActive || nowPlayingLyricsLayout == .fullWidth
     }
 
+    private var nowPlayingGradient: [Color] {
+        NowPlayingArtwork.gradient(
+            for: playbackManager.nowPlayingSource,
+            isDark: colorScheme == .dark,
+            enabled: useArtworkColors && tintNowPlayingBackground
+        )
+    }
+
+    /// Mirrors ImmersiveView's luminance rule (the 0.25 black scrim is factored in),
+    /// so the bar and page agree on whether their foreground should be light/dark.
+    private var nowPlayingBackgroundIsDark: Bool {
+        let gradient = nowPlayingGradient
+        guard !gradient.isEmpty else { return colorScheme == .dark }
+        let average = gradient.reduce(CGFloat(0)) {
+            $0 + NowPlayingArtwork.luminance(of: $1) * 0.75
+        } / CGFloat(gradient.count)
+        return average <= 0.55
+    }
+
+    /// Shared artwork backdrop for the page and the bar. The page and bar both draw
+    /// transparent content while this is presented, so the bar blends into exactly
+    /// the same gradient as the lyrics above it.
+    private var nowPlayingBackdrop: some View {
+        ZStack {
+            if !nowPlayingGradient.isEmpty {
+                Color.black
+                GradientBackground(colors: nowPlayingGradient)
+                Color.black.opacity(0.25)
+            } else {
+                Color(nsColor: .windowBackgroundColor)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: AnimationDuration.standardDuration), value: nowPlayingGradient)
+    }
+
     @ViewBuilder private var playerControls: some View {
         if libraryManager.isLocalLibraryReady || !radioManager.stations.isEmpty {
             PlayerView(
-                rightSidebarContent: $rightSidebarContent
+                rightSidebarContent: $rightSidebarContent,
+                showsBackground: !isImmersiveActive
             )
             .frame(height: 110)
-            .background(.windowBackground)
-            .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: -4)
+            .background {
+                if !isImmersiveActive {
+                    Color(nsColor: .windowBackgroundColor)
+                }
+            }
+            .shadow(
+                color: isImmersiveActive ? .clear : .black.opacity(0.08),
+                radius: isImmersiveActive ? 0 : 10,
+                x: 0,
+                y: isImmersiveActive ? 0 : -4
+            )
+            .environment(
+                \.colorScheme,
+                isImmersiveActive
+                    ? (nowPlayingBackgroundIsDark ? .dark : .light)
+                    : colorScheme
+            )
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

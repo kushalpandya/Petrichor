@@ -48,7 +48,10 @@ struct PlayerView: View {
     @EnvironmentObject var playbackManager: PlaybackManager
     @EnvironmentObject var playlistManager: PlaylistManager
     @Binding var rightSidebarContent: RightSidebarContent
-    
+    /// Off while the now-playing page paints one continuous artwork backdrop
+    /// behind both the page and this bar.
+    var showsBackground: Bool = true
+
     @Environment(\.scenePhase)
     var scenePhase
     @Environment(\.colorScheme)
@@ -78,8 +81,10 @@ struct PlayerView: View {
             // Artwork-tinted backdrop, isolated into its own equatable view so the
             // frequent play/pause and progress-time re-renders of this body don't
             // re-evaluate (and visibly flash) the gradient and material.
-            PlayerBarBackground(colors: gradientColors, style: playerBarBackgroundStyle)
-                .equatable()
+            if showsBackground {
+                PlayerBarBackground(colors: gradientColors, style: playerBarBackgroundStyle)
+                    .equatable()
+            }
 
             // Content layer
             HStack(spacing: 20) {

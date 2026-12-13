@@ -93,12 +93,22 @@ struct ImmersiveView: View {
     /// Artwork/gradient/adaptive color are seeded from ContentView so they're present
     /// on the very first frame; otherwise they'd populate in `onAppear` (after
     /// insertion) and pop/fade in while the view is sliding up.
-    init(isPresented: Binding<Bool>, artwork: NSImage?, gradient: [Color], trackID: UUID?, isDarkMode: Bool) {
+    private let drawsBackground: Bool
+
+    init(
+        isPresented: Binding<Bool>,
+        artwork: NSImage?,
+        gradient: [Color],
+        trackID: UUID?,
+        isDarkMode: Bool,
+        drawsBackground: Bool = true
+    ) {
         _isPresented = isPresented
         _cachedArtwork = State(initialValue: artwork)
         _gradientColors = State(initialValue: gradient)
         _currentTrackId = State(initialValue: trackID)
         _adaptiveText = State(initialValue: Self.adaptiveTextColor(for: gradient, isDark: isDarkMode))
+        self.drawsBackground = drawsBackground
     }
 
     private var hasCurrentTrack: Bool {
@@ -165,7 +175,9 @@ struct ImmersiveView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                background
+                if drawsBackground {
+                    background
+                }
                 content(in: geo)
                 floatingToolbar
             }
@@ -251,7 +263,7 @@ struct ImmersiveView: View {
 
     private func fullWidthLyrics(layout: ImmersiveLayout, size: CGSize) -> some View {
         TrackLyricsContent(
-            fontSize: layout.lyricsFontSize * 1.1,
+            fontSize: layout.lyricsFontSize * 1.5,
             activeColor: adaptiveText,
             inactiveColor: adaptiveText.opacity(0.55),
             alignment: .leading,
