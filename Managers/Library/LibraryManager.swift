@@ -34,6 +34,7 @@ class LibraryManager: ObservableObject {
     @Published var isLoadingDiscoverTracks: Bool = true
     @Published var pinnedItems: [PinnedItem] = []
     @Published var pendingMergeRequest: MergeRequest?
+    @Published var lastTagEdit: TagUndoState?
     @Published internal var cachedArtistEntities: [ArtistEntity] = []
     @Published internal var cachedAlbumEntities: [AlbumEntity] = []
     @Published internal var entitiesLoaded = false

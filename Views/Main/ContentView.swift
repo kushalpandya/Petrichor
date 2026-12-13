@@ -5,6 +5,7 @@ enum RightSidebarContent: Equatable {
     case none
     case queue
     case trackDetail(Track)
+    case tracksDetail([Track])
     case lyrics
 }
 
@@ -19,7 +20,7 @@ private enum MainWindowPanelState: String {
             self = .queue
         case .lyrics:
             self = .lyrics
-        case .none, .trackDetail:
+        case .none, .trackDetail, .tracksDetail:
             self = .none
         }
     }
@@ -143,7 +144,8 @@ struct ContentView: View {
             selectedTab: $selectedTab,
             pendingLibraryFilter: $pendingLibraryFilter,
             selectedHomeSidebarItem: $selectedHomeSidebarItem,
-            showTrackDetail: showTrackDetail
+            showTrackDetail: showTrackDetail,
+            showTracksDetail: { rightSidebarContent = .tracksDetail($0) }
         )
         .onChange(of: playbackManager.currentTrack?.id) { oldId, _ in
             if case .trackDetail(let currentDetailTrack) = rightSidebarContent,
@@ -414,6 +416,10 @@ struct ContentView: View {
             TrackDetailView(track: track) {
                 rightSidebarContent = .none
             }
+        case .tracksDetail(let tracks):
+            TrackDetailView(tracks: tracks) {
+                rightSidebarContent = .none
+            }
         case .lyrics:
             TrackLyricsView {
                 rightSidebarContent = .none
@@ -631,7 +637,8 @@ extension View {
         selectedTab: Binding<Sections>,
         pendingLibraryFilter: Binding<LibraryFilterRequest?>,
         selectedHomeSidebarItem: Binding<HomeSidebarItem?>,
-        showTrackDetail: @escaping (Track) -> Void
+        showTrackDetail: @escaping (Track) -> Void,
+        showTracksDetail: @escaping ([Track]) -> Void
     ) -> some View {
         self
             .onReceive(NotificationCenter.default.publisher(for: .focusSearchField)) { _ in
@@ -653,6 +660,8 @@ extension View {
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ShowTrackInfo"))) { notification in
                 if let track = notification.userInfo?["track"] as? Track {
                     showTrackDetail(track)
+                } else if let tracks = notification.userInfo?["tracks"] as? [Track], !tracks.isEmpty {
+                    showTracksDetail(tracks)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenSettings"))) { _ in

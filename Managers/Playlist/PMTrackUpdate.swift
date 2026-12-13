@@ -71,17 +71,45 @@ extension PlaylistManager {
         }
     }
 
-    /// Set (1-5) or clear (nil) the rating of one or more tracks.
+    /// Set (1-5) or clear (nil) the rating of one or more tracks, in the database and, for
+    /// MP3 files, in the file's tags. See `LibraryManager.setRating`.
     func setRating(_ rating: Int?, for tracks: [Track]) {
-        Task {
-            for track in tracks {
-                await updateTrackRating(track: track, rating: rating)
-            }
-        }
+        libraryManager?.setRating(rating, for: tracks)
     }
 
     func setRating(_ rating: Int?, for track: Track) {
         setRating(rating, for: [track])
+    }
+
+    /// Database side of `setRating`.
+    func updateTrackRatings(_ rating: Int?, for tracks: [Track]) async {
+        for track in tracks {
+            await updateTrackRating(track: track, rating: rating)
+        }
+    }
+
+    /// Swaps edited tracks into the playlists that already hold copies of them and refreshes
+    /// smart playlists (their rules may match the new tag values).
+    @MainActor
+    func replaceTracksInPlaylists(with updatedTracks: [Track]) {
+        let updatedById = Dictionary(uniqueKeysWithValues: updatedTracks.compactMap { track in
+            track.trackId.map { ($0, track) }
+        })
+        guard !updatedById.isEmpty else { return }
+
+        for index in playlists.indices where playlists[index].type == .regular {
+            var tracks = playlists[index].tracks
+            var changed = false
+            for trackIndex in tracks.indices {
+                if let trackId = tracks[trackIndex].trackId, let updated = updatedById[trackId] {
+                    tracks[trackIndex] = updated
+                    changed = true
+                }
+            }
+            if changed { playlists[index].tracks = tracks }
+        }
+
+        updateSmartPlaylists()
     }
 
     func updateTrackRating(track: Track, rating: Int?) async {
