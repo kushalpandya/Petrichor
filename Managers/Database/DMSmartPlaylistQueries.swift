@@ -118,24 +118,53 @@ extension DatabaseManager {
         }
     }
 
-    /// Build WHERE clause from smart playlist criteria
+    /// Build WHERE clause from smart playlist criteria. The top level is treated as a group
+    /// whose children are its rules plus its nested groups.
     internal func buildWhereClause(for criteria: SmartPlaylistCriteria, artists: [Artist], genres: [Genre]) -> SQLExpression? {
-        let expressions = criteria.rules.compactMap { rule in
+        buildGroupExpression(
+            matchType: criteria.matchType,
+            rules: criteria.rules,
+            groups: criteria.groups,
+            artists: artists,
+            genres: genres
+        )
+    }
+
+    /// Combine a group's rules and nested groups with its match type (AND for `all`, OR for
+    /// `any`), recursing into subgroups. Children that resolve to no expression (an empty
+    /// group, an unsupported field) are skipped, so an `any` group never matches everything
+    /// just because one child was dropped.
+    private func buildGroupExpression(
+        matchType: SmartPlaylistCriteria.MatchType,
+        rules: [SmartPlaylistCriteria.Rule],
+        groups: [SmartPlaylistCriteria.RuleGroup],
+        artists: [Artist],
+        genres: [Genre]
+    ) -> SQLExpression? {
+        var expressions = rules.compactMap { rule in
             buildExpression(for: rule, artists: artists, genres: genres)
         }
-        
-        guard !expressions.isEmpty else { return nil }
-        
-        switch criteria.matchType {
+
+        for group in groups {
+            guard let nested = buildGroupExpression(
+                matchType: group.matchType,
+                rules: group.rules,
+                groups: group.groups,
+                artists: artists,
+                genres: genres
+            ) else { continue }
+            // Parenthesized explicitly so AND/OR precedence can never regroup a subgroup.
+            expressions.append(SQL("(\(nested))").sqlExpression)
+        }
+
+        guard let first = expressions.first else { return nil }
+
+        switch matchType {
         case .all:
-            // AND all conditions together
-            guard let first = expressions.first else { return nil }
             return expressions.dropFirst().reduce(first) { result, expr in
                 result && expr
             }
         case .any:
-            // OR all conditions together
-            guard let first = expressions.first else { return nil }
             return expressions.dropFirst().reduce(first) { result, expr in
                 result || expr
             }
@@ -163,7 +192,12 @@ extension DatabaseManager {
             
         case "playCount":
             return buildNumericExpression(column: Track.Columns.playCount, rule: rule)
-            
+
+        case "rating":
+            // Unrated tracks store NULL, so treat them as 0 ("rating is 0" matches them,
+            // "rating is less than 3" includes them).
+            return buildNumericExpression(column: SQL("COALESCE(rating, 0)").sqlExpression, rule: rule)
+
         case "lastPlayedDate":
             return buildDateExpression(column: Track.Columns.lastPlayedDate, rule: rule)
             
@@ -256,7 +290,7 @@ extension DatabaseManager {
         }
     }
     
-    private func buildNumericExpression(column: Column, rule: SmartPlaylistCriteria.Rule) -> SQLExpression? {
+    private func buildNumericExpression(column: some SQLSpecificExpressible, rule: SmartPlaylistCriteria.Rule) -> SQLExpression? {
         guard let numericValue = Double(rule.value) else { return nil }
 
         switch rule.condition {
@@ -278,6 +312,17 @@ extension DatabaseManager {
     }
     
     private func buildDateExpression(column: Column, rule: SmartPlaylistCriteria.Rule) -> SQLExpression? {
+        // "In the last N days/weeks/months/years". The negated form arrives here as its
+        // affirmative twin and is wrapped by `buildExpression`, so a NULL date (never
+        // played) satisfies "not in the last ...".
+        if rule.condition == .inLast {
+            guard let period = SmartPlaylistRelativeDate.parse(rule.value),
+                  let cutoffDate = SmartPlaylistRelativeDate.cutoff(amount: period.amount, unit: period.unit) else {
+                return nil
+            }
+            return column != nil && column >= cutoffDate
+        }
+
         // Handle "Xdays" format for relative dates
         if rule.value.hasSuffix("days") {
             let daysString = rule.value.replacingOccurrences(of: "days", with: "")
@@ -414,6 +459,8 @@ extension DatabaseManager {
             return ascending ? query.order(Track.Columns.album) : query.order(Track.Columns.album.desc)
         case "playCount":
             return ascending ? query.order(Track.Columns.playCount) : query.order(Track.Columns.playCount.desc)
+        case "rating":
+            return ascending ? query.order(Track.Columns.rating) : query.order(Track.Columns.rating.desc)
         case "lastPlayedDate":
             // Handle nil dates by treating them as distant past/future
             let nilDate = ascending ? Date.distantPast : Date.distantFuture

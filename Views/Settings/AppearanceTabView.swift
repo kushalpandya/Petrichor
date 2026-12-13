@@ -10,6 +10,9 @@ struct AppearanceTabView: View {
     @AppStorage("showTrackTechnicalInfo")
     private var showTrackTechnicalInfo = true
 
+    @AppStorage("playlistTwoLineRows")
+    private var playlistTwoLineRows = false
+
     @AppStorage("useArtworkColors")
     private var useArtworkColors = true
 
@@ -70,6 +73,9 @@ struct AppearanceTabView: View {
                     }
                 }
                 .help("Shows the playing track's codec, bitrate, sample rate, and channels in the player")
+
+                Toggle("Show two lines per row in playlists", isOn: $playlistTwoLineRows)
+                    .help("Playlists show the rating under the title, the album under the artist, and the year under the duration")
 
                 Toggle("Keep Mini Player on top of all other windows", isOn: $miniPlayerAlwaysOnTop)
                     .help("Floats the Mini Player window above windows from other apps")

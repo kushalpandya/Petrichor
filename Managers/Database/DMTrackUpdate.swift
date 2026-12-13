@@ -18,6 +18,15 @@ extension DatabaseManager {
         }
     }
 
+    // Updates a track's rating (1-5), or clears it when nil
+    func updateTrackRating(trackId: Int64, rating: Int?) async throws {
+        _ = try await dbQueue.write { db in
+            try Track
+                .filter(Track.Columns.trackId == trackId)
+                .updateAll(db, Track.Columns.rating.set(to: rating))
+        }
+    }
+
     // Updates a track's play count and last played date
     func updatePlayingTrackMetadata(trackId: Int64, playCount: Int, lastPlayedDate: Date) async throws {
         _ = try await dbQueue.write { db in
