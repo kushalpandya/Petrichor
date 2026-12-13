@@ -242,6 +242,15 @@ enum NowPlayingTransition {
     static let lyricCentering: TimeInterval = 0.35
 }
 
+// MARK: - Lyrics Animation
+
+enum LyricsAnimation {
+    /// Active line highlight cross-fade.
+    static let activeLineHighlight: TimeInterval = 0.12
+    /// Line index change animation.
+    static let lineChange: TimeInterval = 0.18
+}
+
 // MARK: - Animation Durations
 
 enum AnimationDuration {
