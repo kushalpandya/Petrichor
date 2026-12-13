@@ -183,12 +183,13 @@ extension LyricLine {
                 }
             }
 
-            lyrics.append(LyricLine(
+            let lyric = LyricLine(
                 text: text,
                 translation: translation,
                 startTime: startTime,
                 endTime: endTime
-            ))
+            )
+            lyrics.append(splittingInlineTranslation(in: lyric))
         }
 
         return lyrics.sorted { $0.startTime < $1.startTime }
@@ -204,6 +205,15 @@ extension LyricLine {
             .filter { !$0.isEmpty && !isMetadataLine($0) }
 
         guard !lines.isEmpty else { return [] }
+
+        // A line carrying its own thin-space translation is already a complete
+        // original/translation pair; don't run the adjacent-line heuristic across it.
+        let inlineLines = lines.map { splitInlineTranslation($0) }
+        if inlineLines.contains(where: { $0.translation != nil }) {
+            return inlineLines.map { line in
+                LyricLine(text: line.text, translation: line.translation, startTime: 0)
+            }
+        }
 
         var paired: Lyrics = []
         var index = 0
@@ -300,7 +310,46 @@ extension LyricLine {
             }
         }
 
-        return sorted
+        return sorted.map { splittingInlineTranslation(in: $0) }
+    }
+
+    /// Many NetEase / tagger-produced LRC files keep the translation on the same
+    /// line, separated by a thin space (U+2009) rather than by a second timestamp.
+    /// Split that form into the same `text` + `translation` pair the UI renders.
+    private static func splitInlineTranslation(_ text: String) -> (text: String, translation: String?) {
+        let separators: [Character] = ["\u{2009}", "\u{202F}"]
+        guard let separator = separators.compactMap({ text.firstIndex(of: $0) }).min() else {
+            return (text, nil)
+        }
+
+        let original = String(text[..<separator]).trimmingCharacters(in: .whitespaces)
+        let translation = String(text[text.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
+        guard !original.isEmpty,
+              !translation.isEmpty,
+              original != translation,
+              translation.rangeOfCharacter(from: .letters) != nil else {
+            return (text, nil)
+        }
+        return (original, translation)
+    }
+
+    private static func splittingInlineTranslation(in line: LyricLine) -> LyricLine {
+        let split = splitInlineTranslation(line.text)
+        guard let inlineTranslation = split.translation else { return line }
+
+        let translation: String
+        if let existing = line.translation, !existing.isEmpty {
+            translation = existing + "\n" + inlineTranslation
+        } else {
+            translation = inlineTranslation
+        }
+
+        return LyricLine(
+            text: split.text,
+            translation: translation,
+            startTime: line.startTime,
+            endTime: line.endTime
+        )
     }
 
     private static func appendTranslation(_ translation: String, to line: inout LyricLine) {
