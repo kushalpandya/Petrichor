@@ -67,6 +67,10 @@ enum TrackContextMenu {
         
         items.append(.divider)
         
+        items.append(createShowInfoItem(for: tracks))
+        
+        items.append(.divider)
+        
         items.append(contentsOf: createBulkPlaylistItems(
             for: tracks,
             playlistManager: playlistManager,
@@ -167,6 +171,16 @@ enum TrackContextMenu {
         })
         
         return items
+    }
+    
+    private static func createShowInfoItem(for tracks: [Track]) -> ContextMenuItem {
+        .button(title: String(localized: "Show Info"), icon: Icons.infoCircle) {
+            NotificationCenter.default.post(
+                name: NSNotification.Name("ShowTrackInfo"),
+                object: nil,
+                userInfo: ["tracks": tracks]
+            )
+        }
     }
     
     private static func createShowInfoItem(for track: Track) -> ContextMenuItem {

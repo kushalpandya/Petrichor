@@ -1,10 +1,26 @@
 import SwiftUI
 
 struct TrackDetailView: View {
-    let track: Track
+    /// The tracks shown. More than one turns the panel into a batch editor.
+    let tracks: [Track]
     let onClose: () -> Void
     
+    init(track: Track, onClose: @escaping () -> Void) {
+        self.tracks = [track]
+        self.onClose = onClose
+    }
+    
+    init(tracks: [Track], onClose: @escaping () -> Void) {
+        self.tracks = tracks
+        self.onClose = onClose
+    }
+    
+    /// The track the artwork and gradient come from.
+    private var track: Track { tracks[0] }
+    
     @State private var fullTrack: FullTrack?
+    @State private var fullTracks: [FullTrack] = []
+    @State private var editorGeneration = UUID()
     @State private var isLoading = true
     @State private var gradientColors: [Color] = []
     @State private var gradientTask: Task<Void, Never>?
@@ -56,19 +72,34 @@ struct TrackDetailView: View {
                     ScrollView {
                         VStack(spacing: 24) {
                             // Album artwork
-                            artworkSection(for: fullTrack)
+                            artworkSection(for: artworkTrack(fallback: fullTrack))
 
-                            // Track info
-                            trackInfoSection(for: fullTrack)
-
-                            // Combined Track Information section
-                            let items = trackInformationItems(for: fullTrack)
-                            if !items.isEmpty {
-                                metadataSection(title: String(localized: "Details"), items: items)
+                            if fullTracks.count > 1 {
+                                selectionSummary
+                            } else if !canEditTags {
+                                // Editable tracks show these values in the tag fields below.
+                                trackInfoSection(for: fullTrack)
                             }
 
-                            // Collapsible File Details section
-                            FileDetailsSection(fullTrack: fullTrack)
+                            if canEditTags {
+                                TrackTagEditor(
+                                    tracks: tracks,
+                                    fullTracks: fullTracks,
+                                    onApplied: reloadAfterEdit
+                                )
+                                .id(editorGeneration)
+                            }
+
+                            if fullTracks.count <= 1 {
+                                // Combined Track Information section
+                                let items = trackInformationItems(for: fullTrack)
+                                if !items.isEmpty {
+                                    metadataSection(title: String(localized: "Details"), items: items)
+                                }
+
+                                // Collapsible File Details section
+                                FileDetailsSection(fullTrack: fullTrack)
+                            }
                         }
                         .padding(20)
                     }
@@ -93,10 +124,11 @@ struct TrackDetailView: View {
             }
             updateGradientColors()
         }
-        .onChange(of: track.id) { oldId, newId in
-            if oldId != newId {
+        .onChange(of: tracks.map(\.id)) { oldIds, newIds in
+            if oldIds != newIds {
                 isLoading = true
                 fullTrack = nil
+                fullTracks = []
                 loadFullTrack()
                 updateGradientColors()
             }
@@ -124,19 +156,23 @@ struct TrackDetailView: View {
     // MARK: - Load Full Track
     
     private func loadFullTrack() {
+        let ids = tracks.compactMap(\.trackId)
+        let order = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+
         Task {
             do {
-                if var loaded = try await track.fullTrack(using: libraryManager.databaseManager.dbQueue) {
-                    libraryManager.databaseManager.populateAlbumArtworkForFullTrack(&loaded)
-                    
-                    await MainActor.run {
-                        self.fullTrack = loaded
-                        self.isLoading = false
-                    }
-                } else {
-                    await MainActor.run {
-                        self.isLoading = false
-                    }
+                var loaded = try await libraryManager.databaseManager.getFullTracks(trackIds: ids)
+                loaded.sort { (order[$0.trackId ?? -1] ?? 0) < (order[$1.trackId ?? -1] ?? 0) }
+                if !loaded.isEmpty {
+                    libraryManager.databaseManager.populateAlbumArtworkForFullTrack(&loaded[0])
+                }
+
+                await MainActor.run {
+                    self.fullTracks = loaded
+                    self.fullTrack = loaded.first
+                    // Rebuild the tag fields from what was just loaded.
+                    self.editorGeneration = UUID()
+                    self.isLoading = false
                 }
             } catch {
                 Logger.error("Failed to load full track: \(error)")
@@ -144,6 +180,38 @@ struct TrackDetailView: View {
                     self.isLoading = false
                 }
             }
+        }
+    }
+
+    /// After an edit or undo the tracks were re-imported: reload them and rebuild the fields.
+    private func reloadAfterEdit() {
+        loadFullTrack()
+    }
+
+    private var canEditTags: Bool {
+        tracks.contains(where: LibraryManager.canEditTags)
+    }
+
+    /// With several tracks selected the cover is only shown when they share an album.
+    private func artworkTrack(fallback: FullTrack) -> FullTrack {
+        guard fullTracks.count > 1 else { return fallback }
+        guard Set(fullTracks.map(\.album)).count == 1 else {
+            var blank = fallback
+            blank.trackArtworkData = nil
+            blank.albumArtworkData = nil
+            return blank
+        }
+        return fallback
+    }
+
+    private var selectionSummary: some View {
+        VStack(spacing: 4) {
+            Text("\(fullTracks.count) Tracks")
+                .font(.title2)
+                .fontWeight(.semibold)
+            Text(HelperUtils.formattedShortDuration(fullTracks.reduce(0) { $0 + $1.duration }))
+                .font(.subheadline)
+                .foregroundColor(.secondary)
         }
     }
 
@@ -159,7 +227,7 @@ struct TrackDetailView: View {
                 }
                 .buttonStyle(.plain)
                 
-                Text("Track Info")
+                Text(tracks.count > 1 ? String(localized: "\(tracks.count) Tracks") : String(localized: "Track Info"))
                     .headerTitleStyle()
             }
 
@@ -268,6 +336,17 @@ struct TrackDetailView: View {
         appendBasicTrackInfo(fullTrack, to: &items)
         appendExtendedTrackInfo(fullTrack.extendedMetadata, to: &items)
         appendPlaybackTrackInfo(fullTrack, to: &items)
+
+        if canEditTags {
+            // These are editable in the Tags section above.
+            let editable: Set<String> = [
+                String(localized: "Album"), String(localized: "Album Artist"),
+                String(localized: "Track"), String(localized: "Disc"),
+                String(localized: "Genre"), String(localized: "Year"),
+                String(localized: "Composer"), String(localized: "Compilation")
+            ]
+            items.removeAll { editable.contains($0.label) }
+        }
 
         return items
     }
