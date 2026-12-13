@@ -32,17 +32,6 @@ extension Collection where Element == LyricLine {
 extension LyricLine {
     // MARK: - Parsing primitives
 
-    /// Character scripts used only to decide whether two adjacent lines look like
-    /// an original/translation pair when the file has no explicit pairing markers.
-    private enum Script: Hashable {
-        case kana
-        case hangul
-        case han
-        case latin
-        case cyrillic
-        case other
-    }
-
     private struct RawEntry {
         let text: String
         let timestamps: [TimeInterval]
@@ -253,8 +242,8 @@ extension LyricLine {
             let rhs = lines[index + 1]
             guard !isNonLyricMetadata(lhs),
                   !isNonLyricMetadata(rhs),
-                  primaryScript(from: scriptCounts(of: lhs)) != nil,
-                  primaryScript(from: scriptCounts(of: rhs)) != nil else {
+                  hasRecognizableScript(lhs),
+                  hasRecognizableScript(rhs) else {
                 continue
             }
             comparableAdjacentPairs += 1
@@ -278,8 +267,17 @@ extension LyricLine {
         var lastTimedGroupIndices: [Int] = []
 
         for entry in entries {
-            // Timed credit/section lines are metadata, not lyric originals.
-            guard !isNonLyricMetadata(entry.text) else {
+            // Drop only delimited credits/sections outright. Prefix-only lines such
+            // as "录音室里只剩我一个人" remain lyrics, but never become translations.
+            if isHardMetadataLine(entry.text) {
+                lastTimedGroupIndices = []
+                continue
+            }
+            if isNonLyricMetadata(entry.text) {
+                guard !entry.isReference, !entry.text.isEmpty, !entry.timestamps.isEmpty else { continue }
+                for timestamp in entry.timestamps {
+                    grouped.append(LyricLine(text: entry.text, startTime: timestamp))
+                }
                 lastTimedGroupIndices = []
                 continue
             }
@@ -300,9 +298,7 @@ extension LyricLine {
                let previousIndex = lastTimedGroupIndices.first,
                grouped.indices.contains(previousIndex),
                abs(grouped[previousIndex].startTime - firstTimestamp) < 0.001,
-               !entry.text.isEmpty,
-               !isNonLyricMetadata(entry.text),
-               !isNonLyricMetadata(grouped[previousIndex].text) {
+               !entry.text.isEmpty {
                 if grouped[previousIndex].text == entry.text {
                     // A duplicated timed line (same text, same time) adds no value.
                     continue
@@ -345,45 +341,6 @@ extension LyricLine {
         }
 
         return sorted.map { splittingInlineTranslation(in: $0) }
-    }
-
-    /// Many NetEase / tagger-produced LRC files keep the translation on the same
-    /// line, separated by a thin space (U+2009) rather than by a second timestamp.
-    /// Split that form into the same `text` + `translation` pair the UI renders.
-    private static func splitInlineTranslation(_ text: String) -> (text: String, translation: String?) {
-        let separators: [Character] = ["\u{2009}", "\u{202F}"]
-        guard let separator = separators.compactMap({ text.firstIndex(of: $0) }).min() else {
-            return (text, nil)
-        }
-
-        let original = String(text[..<separator]).trimmingCharacters(in: .whitespaces)
-        let translation = String(text[text.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
-        guard !original.isEmpty,
-              !translation.isEmpty,
-              original != translation,
-              translation.rangeOfCharacter(from: .letters) != nil else {
-            return (text, nil)
-        }
-        return (original, translation)
-    }
-
-    private static func splittingInlineTranslation(in line: LyricLine) -> LyricLine {
-        let split = splitInlineTranslation(line.text)
-        guard let inlineTranslation = split.translation else { return line }
-
-        let translation: String
-        if let existing = line.translation, !existing.isEmpty {
-            translation = existing + "\n" + inlineTranslation
-        } else {
-            translation = inlineTranslation
-        }
-
-        return LyricLine(
-            text: split.text,
-            translation: translation,
-            startTime: line.startTime,
-            endTime: line.endTime
-        )
     }
 
     private static func appendTranslation(_ translation: String, to line: inout LyricLine) {
@@ -455,77 +412,5 @@ extension LyricLine {
         // Time tags were already ruled out by the caller, so a line wrapped entirely
         // in brackets is metadata or a section marker (e.g. [Chorus], [Verse 1]).
         return line.hasPrefix("[") && line.hasSuffix("]")
-    }
-
-    // MARK: - Script heuristics
-
-    private static func scriptCounts(of text: String) -> [Script: Int] {
-        var counts: [Script: Int] = [:]
-        for scalar in text.unicodeScalars {
-            guard let script = script(of: scalar) else { continue }
-            counts[script, default: 0] += 1
-        }
-        return counts
-    }
-
-    private static func script(of scalar: Unicode.Scalar) -> Script? {
-        switch scalar.value {
-        case 0x3040...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9D:
-            return .kana
-        case 0x1100...0x11FF, 0x3130...0x318F, 0xA960...0xA97F, 0xAC00...0xD7A3, 0xD7B0...0xD7FF:
-            return .hangul
-        case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x2FA1F:
-            return .han
-        case 0x0041...0x005A, 0x0061...0x007A, 0x00C0...0x024F, 0x1E00...0x1EFF, 0xFF21...0xFF5A:
-            return .latin
-        case 0x0400...0x04FF:
-            return .cyrillic
-        default:
-            return nil
-        }
-    }
-
-    private static func primaryScript(from counts: [Script: Int]) -> Script? {
-        // Kana wins over the Han characters in a Japanese line; ties are resolved
-        // by the raw counts for the remaining scripts.
-        if counts[.kana, default: 0] > 0 { return .kana }
-        guard let dominant = counts.max(by: { $0.value < $1.value }) else { return nil }
-        return dominant.value > 0 ? dominant.key : nil
-    }
-
-    /// Credits and section markers sometimes use a different script from the line
-    /// before them and must not be folded in as translations.
-    private static func isNonLyricMetadata(_ line: String) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return true }
-
-        // [Chorus] 啦啦啦, [Verse 1], etc.
-        if trimmed.hasPrefix("["), trimmed.contains("]") { return true }
-
-        let lowercased = trimmed.lowercased()
-        let prefixes = [
-            "作词", "作曲", "编曲", "词：", "曲：", "制作", "混音", "录音", "母带",
-            "lyrics", "lyric", "composer", "composed by", "arranged by",
-            "arranger", "written by", "produced by", "producer", "mixed by",
-            "mastered by"
-        ]
-        return prefixes.contains { lowercased.hasPrefix($0) }
-    }
-
-    private static func isLikelyTranslationPair(_ lhs: String, _ rhs: String) -> Bool {
-        guard !isNonLyricMetadata(lhs), !isNonLyricMetadata(rhs) else { return false }
-
-        let leftCounts = scriptCounts(of: lhs)
-        let rightCounts = scriptCounts(of: rhs)
-        guard let leftPrimary = primaryScript(from: leftCounts),
-              let rightPrimary = primaryScript(from: rightCounts) else {
-            return false
-        }
-        guard leftPrimary != rightPrimary else { return false }
-
-        // Japanese (kana + Han) vs Chinese (Han only) share the Han script but are
-        // still an obvious translation pair; the primary-script check above already
-        // catches this because kana outranks Han, so no extra branch is needed.
-        return true
     }
 }
