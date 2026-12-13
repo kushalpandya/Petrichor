@@ -321,7 +321,7 @@ struct ImmersiveView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeInOut(duration: 0.3), value: lyricsLayout)
+        .animation(.easeInOut(duration: NowPlayingTransition.chrome), value: lyricsLayout)
         .animation(.easeInOut(duration: AnimationDuration.standardDuration), value: effectivePanel)
     }
 
@@ -560,7 +560,7 @@ struct ImmersiveView: View {
     private func toggle(_ target: ImmersivePanel) {
         // Leaving full width also animates the player bar back in; match that longer
         // transition so the page and the bar do not move on different clocks.
-        let duration = lyricsLayout == .fullWidth ? 0.3 : AnimationDuration.standardDuration
+        let duration = lyricsLayout == .fullWidth ? NowPlayingTransition.chrome : AnimationDuration.standardDuration
         if lyricsLayout == .fullWidth {
             MainWindowFrameKeeper.capture()
             beginLayoutAnimation()
@@ -575,20 +575,20 @@ struct ImmersiveView: View {
                 panel = (panel == target) ? .none : target
             }
         }
-        if duration == 0.3 {
-            MainWindowFrameKeeper.restoreIfNeeded(after: 0.4)
+        if duration == NowPlayingTransition.chrome {
+            MainWindowFrameKeeper.restoreIfNeeded(after: NowPlayingTransition.reveal)
         }
     }
 
     private func toggleFullWidth() {
         MainWindowFrameKeeper.capture()
         beginLayoutAnimation()
-        withAnimation(.easeInOut(duration: 0.3)) {
+        withAnimation(.easeInOut(duration: NowPlayingTransition.chrome)) {
             lyricsLayout = lyricsLayout == .fullWidth ? .split : .fullWidth
             // Coming back to split should always land on the lyrics panel.
             panel = .lyrics
         }
-        MainWindowFrameKeeper.restoreIfNeeded(after: 0.4)
+        MainWindowFrameKeeper.restoreIfNeeded(after: NowPlayingTransition.reveal)
     }
 
     private func close() {

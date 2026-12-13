@@ -101,7 +101,7 @@ struct PlayerView: View {
                 // Right section: Volume and queue controls
                 rightSection
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, PlayerBarLayout.horizontalPadding)
             .padding(.vertical, 12)
         }
         .frame(maxWidth: .infinity)
@@ -166,7 +166,7 @@ struct PlayerView: View {
             // clicking/context menu so the layer can pass all hits through to the
             // bar and page controls.
             Color.clear
-                .frame(width: 76, height: 76)
+                .frame(width: PlayerBarLayout.artworkSize, height: PlayerBarLayout.artworkSize)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     guard playbackManager.hasPlayableContent else { return }
@@ -176,6 +176,8 @@ struct PlayerView: View {
                     TrackContextMenuContent(items: currentTrackContextMenuItems)
                 }
                 .help("Open Now Playing")
+                .accessibilityLabel(String(localized: "Open Now Playing"))
+                .accessibilityAddTraits(.isButton)
         }
     }
 
@@ -717,7 +719,7 @@ struct AlbumArtworkImage: View {
             // Static image content
             AlbumArtworkContent(artworkData: artworkData, placeholderIcon: placeholderIcon)
         }
-        .frame(width: 76, height: 76)
+        .frame(width: PlayerBarLayout.artworkSize, height: PlayerBarLayout.artworkSize)
         .shadow(
             color: .black.opacity(hovering ? 0.4 : 0.2),
             radius: hovering ? 6 : 2,
@@ -744,7 +746,7 @@ struct AlbumArtworkContent: View {
             Image(nsImage: nsImage)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 76, height: 76)
+                .frame(width: PlayerBarLayout.artworkSize, height: PlayerBarLayout.artworkSize)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
         } else {
             RoundedRectangle(cornerRadius: 5)

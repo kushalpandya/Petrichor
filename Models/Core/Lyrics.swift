@@ -82,6 +82,7 @@ extension LyricLine {
         let lines = normalizingNewlines(lrcString).components(separatedBy: "\n")
         var rawEntries: [RawEntry] = []
         var lastEntryWasTimed = false
+        var lastTimedText = ""
         var offset: TimeInterval = 0
 
         for line in lines {
@@ -89,12 +90,14 @@ extension LyricLine {
 
             if trimmed.isEmpty {
                 lastEntryWasTimed = false
+                lastTimedText = ""
                 continue
             }
 
             if let parsedOffset = parseOffset(from: trimmed) {
                 offset = parsedOffset
                 lastEntryWasTimed = false
+                lastTimedText = ""
                 continue
             }
 
@@ -107,13 +110,17 @@ extension LyricLine {
                 // in "]" could be mistaken for a tag.
                 if isMetadataLine(trimmed) {
                     lastEntryWasTimed = false
+                    lastTimedText = ""
                     continue
                 }
 
                 // Untimed line directly after a timed line: translation/transliteration.
-                if lastEntryWasTimed, !text.isEmpty {
+                if lastEntryWasTimed,
+                   !text.isEmpty,
+                   isLikelyTranslationPair(lastTimedText, text) {
                     rawEntries.append(RawEntry(text: text, timestamps: [], isReference: true))
                     lastEntryWasTimed = false
+                    lastTimedText = ""
                 }
                 continue
             }
@@ -121,6 +128,7 @@ extension LyricLine {
             let timestamps = matches.map { timestamp(from: $0, in: line) + offset }
             rawEntries.append(RawEntry(text: text, timestamps: timestamps, isReference: false))
             lastEntryWasTimed = true
+            lastTimedText = text
         }
 
         return group(rawEntries)
@@ -228,10 +236,11 @@ extension LyricLine {
             }
         }
 
-        // Only trust the pairing when *every* adjacent line changes script. A clean
-        // bilingual file alternates A/B/A/B, so every adjacent pair differs; a
-        // mixed-language original (a Chinese verse followed by an English chorus)
+        // Only trust the pairing when most adjacent lines change script. A clean
+        // bilingual file alternates A/B/A/B, so nearly every adjacent pair differs;
+        // a mixed-language original (a Chinese verse followed by an English chorus)
         // only changes script at the boundaries and must stay as plain lines.
+        // One decorative line (e.g. "♪") must not throw away otherwise clear pairs.
         let pairCount = paired.reduce(into: 0) { count, line in
             if line.translation != nil { count += 1 }
         }
@@ -239,7 +248,9 @@ extension LyricLine {
         for index in 0..<(lines.count - 1) where isLikelyTranslationPair(lines[index], lines[index + 1]) {
             adjacentScriptChanges += 1
         }
-        if pairCount >= 2, adjacentScriptChanges == lines.count - 1 {
+        let adjacentPairCount = max(1, lines.count - 1)
+        let scriptChangeRatio = Double(adjacentScriptChanges) / Double(adjacentPairCount)
+        if pairCount >= 2, scriptChangeRatio >= 0.7 {
             return paired
         }
         return lines.map { LyricLine(text: $0, startTime: 0) }
@@ -459,7 +470,28 @@ extension LyricLine {
         return dominant.value > 0 ? dominant.key : nil
     }
 
+    /// Credits and section markers sometimes use a different script from the line
+    /// before them and must not be folded in as translations.
+    private static func isNonLyricMetadata(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return true }
+
+        // [Chorus] 啦啦啦, [Verse 1], etc.
+        if trimmed.hasPrefix("["), trimmed.contains("]") { return true }
+
+        let lowercased = trimmed.lowercased()
+        let prefixes = [
+            "作词", "作曲", "编曲", "词：", "曲：", "制作", "混音", "录音", "母带",
+            "lyrics", "lyric", "composer", "composed by", "arranged by",
+            "arranger", "written by", "produced by", "producer", "mixed by",
+            "mastered by"
+        ]
+        return prefixes.contains { lowercased.hasPrefix($0) }
+    }
+
     private static func isLikelyTranslationPair(_ lhs: String, _ rhs: String) -> Bool {
+        guard !isNonLyricMetadata(lhs), !isNonLyricMetadata(rhs) else { return false }
+
         let leftCounts = scriptCounts(of: lhs)
         let rightCounts = scriptCounts(of: rhs)
         guard let leftPrimary = primaryScript(from: leftCounts),

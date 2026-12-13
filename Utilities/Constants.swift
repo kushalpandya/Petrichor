@@ -215,6 +215,23 @@ enum StringFormat {
     static let logEntryFormat: String = "yyyy-MM-dd HH:mm:ss.SSS"
 }
 
+// MARK: - Player Bar Layout
+
+enum PlayerBarLayout {
+    static let height: CGFloat = 110
+    static let artworkSize: CGFloat = 76
+    static let horizontalPadding: CGFloat = 20
+}
+
+// MARK: - Now Playing Transition
+
+enum NowPlayingTransition {
+    /// Bar/page reveal and titlebar settle.
+    static let reveal: TimeInterval = 0.4
+    /// Chrome, panel, and full-width layout changes.
+    static let chrome: TimeInterval = 0.3
+}
+
 // MARK: - Animation Durations
 
 enum AnimationDuration {

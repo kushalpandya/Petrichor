@@ -83,7 +83,7 @@ struct TrackLyricsContent: View {
     /// does not compete with the cover/lyrics movement.
     var isSuspended: Bool = false
     /// Optional maximum width for the lyric column (used by full-width lyrics).
-    var maxContentWidth: CGFloat? = nil
+    var maxContentWidth: CGFloat?
     /// Horizontal inset around the lyric column.
     var horizontalPadding: CGFloat = 20
     /// Changes when the host animates the lyric frame. Re-centres the active line
