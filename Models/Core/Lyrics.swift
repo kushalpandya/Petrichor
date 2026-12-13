@@ -115,10 +115,12 @@ extension LyricLine {
                 }
 
                 // Untimed line directly after a timed line: translation/transliteration.
-                if lastEntryWasTimed,
-                   !text.isEmpty,
-                   isLikelyTranslationPair(lastTimedText, text) {
-                    rawEntries.append(RawEntry(text: text, timestamps: [], isReference: true))
+                // A non-pair line consumes the adjacency, so a credit or section marker
+                // cannot shift a later line into the translation slot.
+                if lastEntryWasTimed, !text.isEmpty {
+                    if isLikelyTranslationPair(lastTimedText, text) {
+                        rawEntries.append(RawEntry(text: text, timestamps: [], isReference: true))
+                    }
                     lastEntryWasTimed = false
                     lastTimedText = ""
                 }
@@ -245,11 +247,24 @@ extension LyricLine {
             if line.translation != nil { count += 1 }
         }
         var adjacentScriptChanges = 0
-        for index in 0..<(lines.count - 1) where isLikelyTranslationPair(lines[index], lines[index + 1]) {
-            adjacentScriptChanges += 1
+        var comparableAdjacentPairs = 0
+        for index in 0..<(lines.count - 1) {
+            let lhs = lines[index]
+            let rhs = lines[index + 1]
+            guard !isNonLyricMetadata(lhs),
+                  !isNonLyricMetadata(rhs),
+                  primaryScript(from: scriptCounts(of: lhs)) != nil,
+                  primaryScript(from: scriptCounts(of: rhs)) != nil else {
+                continue
+            }
+            comparableAdjacentPairs += 1
+            if isLikelyTranslationPair(lhs, rhs) {
+                adjacentScriptChanges += 1
+            }
         }
-        let adjacentPairCount = max(1, lines.count - 1)
-        let scriptChangeRatio = Double(adjacentScriptChanges) / Double(adjacentPairCount)
+        let scriptChangeRatio = comparableAdjacentPairs > 0
+            ? Double(adjacentScriptChanges) / Double(comparableAdjacentPairs)
+            : 0
         if pairCount >= 2, scriptChangeRatio >= 0.7 {
             return paired
         }
