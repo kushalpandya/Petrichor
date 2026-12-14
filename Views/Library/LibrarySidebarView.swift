@@ -174,8 +174,10 @@ struct LibrarySidebarView: View {
     }
 
     private func handleItemSelection(_ item: LibrarySidebarItem) {
+        // Album titles are not unique, so the album id must be part of the "already selected" check.
         if selectedSidebarItem?.id == item.id &&
-           selectedFilterItem?.name == item.filterName {
+           selectedFilterItem?.name == item.filterName &&
+           selectedFilterItem?.albumId == item.albumId {
             return
         }
         
