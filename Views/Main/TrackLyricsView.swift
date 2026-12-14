@@ -61,6 +61,7 @@ struct TrackLyricsContent: View {
     @State private var fetchFailed = false
     @State private var currentLineIndex: Int = -1
     @State private var hasTimedLyrics: Bool = false
+    @State private var isHoveringLyrics = false
 
     private var currentTrack: Track? {
         playbackManager.currentTrack
@@ -187,7 +188,65 @@ struct TrackLyricsContent: View {
                     proxy.scrollTo(newIndex, anchor: .center)
                 }
             }
+            // Zooming reflows every line, which would push the active one off
+            // center until the next line change; bring it back right away.
+            .onChange(of: lyricsTextSize) { _, _ in
+                guard hasTimedLyrics, currentLineIndex >= 0 else { return }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                    proxy.scrollTo(currentLineIndex, anchor: .center)
+                }
+            }
         }
+        .overlay(alignment: .bottomTrailing) {
+            zoomControls
+                .opacity(isHoveringLyrics ? 1 : 0)
+                .allowsHitTesting(isHoveringLyrics)
+                .animation(.easeInOut(duration: AnimationDuration.standardDuration), value: isHoveringLyrics)
+        }
+        .onHover { isHoveringLyrics = $0 }
+    }
+
+    // MARK: - Zoom Controls
+
+    /// Text size controls, revealed on hover so they stay out of the way while
+    /// reading. The size is stored app-wide, so every lyrics view (main window,
+    /// Mini Player, Immersive mode) follows the same zoom level.
+    private var zoomControls: some View {
+        HStack(spacing: 4) {
+            zoomButton(
+                to: lyricsTextSize.smaller,
+                help: String(localized: "Make Lyrics Smaller"),
+                systemImage: Icons.textSizeSmaller
+            )
+
+            zoomButton(
+                to: lyricsTextSize.larger,
+                help: String(localized: "Make Lyrics Larger"),
+                systemImage: Icons.textSizeLarger
+            )
+        }
+        .padding(6)
+        .floatingControlClusterBackground()
+        .padding(12)
+    }
+
+    /// A zoom step button; disabled once there's no further size in its direction.
+    private func zoomButton(to size: LyricsTextSize?, help: String, systemImage: String) -> some View {
+        PanelToolbarButton(
+            isActive: false,
+            isEnabled: size != nil,
+            activeTint: activeColor,
+            activeHelp: help,
+            inactiveHelp: help,
+            action: {
+                guard let size else { return }
+                lyricsTextSize = size
+            },
+            label: {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13))
+            }
+        )
     }
 
     // MARK: - Helper Methods

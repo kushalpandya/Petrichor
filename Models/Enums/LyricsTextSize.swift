@@ -1,24 +1,15 @@
 import Foundation
 
-/// User-selectable size for lyric lines. Applied as a multiplier on top of each
-/// host's base size, so the main window, Mini Player and Immersive mode keep
-/// their relative proportions while all growing (or shrinking) together.
+/// Zoom level for lyric lines, stepped through by the zoom controls overlaid on
+/// the lyrics view. Applied as a multiplier on top of each host's base size, so
+/// the main window, Mini Player and Immersive mode keep their relative
+/// proportions while all growing (or shrinking) together.
 enum LyricsTextSize: String, CaseIterable {
     case small
     case standard
     case large
     case extraLarge
     case huge
-
-    var displayName: String {
-        switch self {
-        case .small: return String(localized: "Small")
-        case .standard: return String(localized: "Default")
-        case .large: return String(localized: "Large")
-        case .extraLarge: return String(localized: "Extra Large")
-        case .huge: return String(localized: "Huge")
-        }
-    }
 
     var scale: CGFloat {
         switch self {
@@ -28,5 +19,22 @@ enum LyricsTextSize: String, CaseIterable {
         case .extraLarge: return 1.6
         case .huge: return 2.0
         }
+    }
+
+    /// The next size up, or `nil` at the largest size.
+    var larger: LyricsTextSize? {
+        step(by: 1)
+    }
+
+    /// The next size down, or `nil` at the smallest size.
+    var smaller: LyricsTextSize? {
+        step(by: -1)
+    }
+
+    private func step(by offset: Int) -> LyricsTextSize? {
+        let sizes = Self.allCases
+        guard let index = sizes.firstIndex(of: self) else { return nil }
+        let target = index + offset
+        return sizes.indices.contains(target) ? sizes[target] : nil
     }
 }
