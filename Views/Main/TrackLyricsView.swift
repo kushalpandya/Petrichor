@@ -48,11 +48,20 @@ struct TrackLyricsContent: View {
     @EnvironmentObject var playbackManager: PlaybackManager
     @ObservedObject private var lyricsStore = LyricsStore.shared
 
+    @AppStorage("lyricsTextSize")
+    private var lyricsTextSize: LyricsTextSize = .standard
+
+    /// The host's base size scaled by the user's lyrics text size preference.
+    private var scaledFontSize: CGFloat {
+        fontSize * lyricsTextSize.scale
+    }
+
     @State private var lyricLines: [LyricLine] = []
     @State private var isLoading = true
     @State private var fetchFailed = false
     @State private var currentLineIndex: Int = -1
     @State private var hasTimedLyrics: Bool = false
+    @State private var isHoveringLyrics = false
 
     private var currentTrack: Track? {
         playbackManager.currentTrack
@@ -96,7 +105,7 @@ struct TrackLyricsContent: View {
             ForEach([170.0, 130.0, 190.0, 110.0], id: \.self) { width in
                 Capsule()
                     .fill(inactiveColor)
-                    .frame(width: width, height: 13)
+                    .frame(width: width * lyricsTextSize.scale, height: 13 * lyricsTextSize.scale)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -140,20 +149,20 @@ struct TrackLyricsContent: View {
     private var lyricsContent: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: fontSize * 0.7) {
+                VStack(spacing: scaledFontSize * 0.7) {
                     ForEach(Array(lyricLines.enumerated()), id: \.offset) { index, line in
                         let isActive = hasTimedLyrics && currentLineIndex == index
                         let lyricText = line.text.isEmpty ? " " : line.text
 
                         ZStack {
                             Text(lyricText)
-                                .font(.system(size: fontSize))
+                                .font(.system(size: scaledFontSize))
                                 .foregroundColor(inactiveColor)
                                 .opacity(isActive ? 0.0 : 1.0)
                                 .accessibilityHidden(true)
 
                             Text(lyricText)
-                                .font(.system(size: fontSize, weight: .bold))
+                                .font(.system(size: scaledFontSize, weight: .bold))
                                 .foregroundColor(activeColor)
                                 .opacity(isActive ? 1.0 : 0.0)
                                 .accessibilityHidden(true)
@@ -161,7 +170,7 @@ struct TrackLyricsContent: View {
                         }
                         .scaleEffect(isActive ? 1.05 : 1.0)
                         .multilineTextAlignment(.center)
-                        .lineSpacing(6)
+                        .lineSpacing(6 * lyricsTextSize.scale)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(lyricText)
                         .id(index)
@@ -179,7 +188,65 @@ struct TrackLyricsContent: View {
                     proxy.scrollTo(newIndex, anchor: .center)
                 }
             }
+            // Zooming reflows every line, which would push the active one off
+            // center until the next line change; bring it back right away.
+            .onChange(of: lyricsTextSize) { _, _ in
+                guard hasTimedLyrics, currentLineIndex >= 0 else { return }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                    proxy.scrollTo(currentLineIndex, anchor: .center)
+                }
+            }
         }
+        .overlay(alignment: .bottomTrailing) {
+            zoomControls
+                .opacity(isHoveringLyrics ? 1 : 0)
+                .allowsHitTesting(isHoveringLyrics)
+                .animation(.easeInOut(duration: AnimationDuration.standardDuration), value: isHoveringLyrics)
+        }
+        .onHover { isHoveringLyrics = $0 }
+    }
+
+    // MARK: - Zoom Controls
+
+    /// Text size controls, revealed on hover so they stay out of the way while
+    /// reading. The size is stored app-wide, so every lyrics view (main window,
+    /// Mini Player, Immersive mode) follows the same zoom level.
+    private var zoomControls: some View {
+        HStack(spacing: 4) {
+            zoomButton(
+                to: lyricsTextSize.smaller,
+                help: String(localized: "Make Lyrics Smaller"),
+                systemImage: Icons.textSizeSmaller
+            )
+
+            zoomButton(
+                to: lyricsTextSize.larger,
+                help: String(localized: "Make Lyrics Larger"),
+                systemImage: Icons.textSizeLarger
+            )
+        }
+        .padding(6)
+        .floatingControlClusterBackground()
+        .padding(12)
+    }
+
+    /// A zoom step button; disabled once there's no further size in its direction.
+    private func zoomButton(to size: LyricsTextSize?, help: String, systemImage: String) -> some View {
+        PanelToolbarButton(
+            isActive: false,
+            isEnabled: size != nil,
+            activeTint: activeColor,
+            activeHelp: help,
+            inactiveHelp: help,
+            action: {
+                guard let size else { return }
+                lyricsTextSize = size
+            },
+            label: {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13))
+            }
+        )
     }
 
     // MARK: - Helper Methods
