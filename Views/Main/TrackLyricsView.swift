@@ -305,9 +305,7 @@ struct TrackLyricsContent: View {
         .padding(.vertical, 1)
         .blur(radius: blurRadius(for: index))
         .animation(.easeOut(duration: LyricsAnimation.lineChange), value: currentLineIndex)
-        // Do not animate blur removal while the page is resizing: the per-row
-        // blur transition is the expensive part of a split/full-width toggle.
-        .animation(isSuspended ? nil : .easeOut(duration: 0.2), value: blurInactiveLines)
+        .animation(.easeOut(duration: 0.2), value: blurInactiveLines)
         .animation(.easeOut(duration: 0.2), value: isUserScrolling)
         .animation(.easeOut(duration: LyricsAnimation.activeLineHighlight), value: isActive)
         .accessibilityElement(children: .ignore)
