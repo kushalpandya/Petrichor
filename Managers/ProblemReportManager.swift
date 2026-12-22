@@ -58,7 +58,7 @@ struct ProblemReportDraft {
 // MARK: - Errors
 
 enum ProblemReportError: LocalizedError {
-    /// The report endpoint isn't configured (`REPORT_ENDPOINT_URL`/`REPORT_APP_KEY` absent).
+    /// The report endpoint isn't configured (no `Report` endpoint or `REPORT_APP_KEY`).
     case notConfigured
     /// The network request failed or the server returned a non-success status.
     case transportFailed(String)
@@ -88,25 +88,13 @@ final class ProblemReportManager {
     static let maxSummaryLength = 200
     static let maxDescriptionLength = 5000
 
-    /// Report Worker endpoint, read from Info.plist (populated from
-    /// `Secrets.xcconfig`). When absent, `submit` throws `.notConfigured`.
     private var reportEndpoint: URL? {
-        guard let string = Bundle.main.object(forInfoDictionaryKey: "REPORT_ENDPOINT_URL") as? String,
-              !string.isEmpty else {
-            return nil
-        }
-        guard let url = URL(string: string), url.scheme?.lowercased() == "https" else {
-            // Enforced here rather than left to ATS, which the radio feature turns off
-            // process-wide: a mistyped http endpoint would carry the key and report in clear.
-            Logger.error("REPORT_ENDPOINT_URL must be an https URL; reporting is disabled")
-            return nil
-        }
-        return url
+        AppInfo.endpoint(.report)
     }
 
     /// Embedded app key sent with each report (light anti-spam).
     private var appKey: String? {
-        Bundle.main.object(forInfoDictionaryKey: "REPORT_APP_KEY") as? String
+        IntegrationKeys.value(.reportAppKey)
     }
 
     // MARK: - Validation

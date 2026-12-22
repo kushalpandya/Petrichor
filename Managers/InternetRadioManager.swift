@@ -19,27 +19,11 @@ class InternetRadioManager: ObservableObject {
     @Published var showingStationEditor = false
     @Published var stationToEdit: RadioStation?
 
-    /// Starter-set source. Overridable via `RADIO_BROWSER_ENDPOINT_URL` in
-    /// `Secrets.xcconfig` (not a secret), so swapping directories needs no code change.
+    /// Starter-set source: `Endpoints.RadioBrowser` in Info.plist.
     private enum RadioBrowser {
         static let starterStationCount = 25
 
-        /// `all.api` is round-robin DNS over the mirrors, so no single host goes stale.
-        static let defaultEndpoint = "https://all.api.radio-browser.info/json/stations/topclick/30?hidebroken=true"
-
-        static var endpoint: URL? {
-            let configured = (Bundle.main.object(forInfoDictionaryKey: "RADIO_BROWSER_ENDPOINT_URL") as? String)?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !configured.isEmpty else { return URL(string: defaultEndpoint) }
-
-            // https only: the directory decides which URLs the app will later stream, and
-            // ATS is off process-wide, so nothing else would catch a plain-http endpoint.
-            guard let url = URL(string: configured), url.scheme?.lowercased() == "https" else {
-                Logger.warning("RADIO_BROWSER_ENDPOINT_URL must be an https URL, using the default directory")
-                return URL(string: defaultEndpoint)
-            }
-            return url
-        }
+        static var endpoint: URL? { AppInfo.endpoint(.radioBrowser) }
     }
 
     private static let artworkFetchWindow = 8

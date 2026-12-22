@@ -65,6 +65,24 @@ enum AppInfo {
     
     // MARK: - Networking
 
+    enum Endpoint: String {
+        case report = "Report"
+        case radioBrowser = "RadioBrowser"
+    }
+
+    /// A service URL from Info.plist's `Endpoints`. https only: ATS is off process-wide for
+    /// radio, so nothing else would stop a mistyped http address carrying keys or user data.
+    static func endpoint(_ endpoint: Endpoint) -> URL? {
+        let endpoints = Bundle.main.object(forInfoDictionaryKey: "Endpoints") as? [String: String]
+        guard let string = endpoints?[endpoint.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !string.isEmpty else { return nil }
+        guard let url = URL(string: string), url.scheme?.lowercased() == "https", url.host() != nil else {
+            Logger.error("Endpoint '\(endpoint.rawValue)' must be an https URL; ignoring it")
+            return nil
+        }
+        return url
+    }
+
     /// Refuses https->http redirects for everything sent through it. ATS used to guarantee
     /// that until the radio feature turned it off process-wide, and credential-bearing
     /// requests (Last.fm session key, TMDB bearer) go this way. A per-task delegate

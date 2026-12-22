@@ -13,11 +13,11 @@ class ScrobbleManager: ObservableObject {
     // MARK: - Properties
     
     private var apiKey: String? {
-        Bundle.main.object(forInfoDictionaryKey: "LASTFM_API_KEY") as? String
+        IntegrationKeys.value(.lastFMAPIKey)
     }
     
     private var sharedSecret: String? {
-        Bundle.main.object(forInfoDictionaryKey: "LASTFM_SHARED_SECRET") as? String
+        IntegrationKeys.value(.lastFMSharedSecret)
     }
     
     private var sessionKey: String? {

@@ -54,11 +54,11 @@ class ArtistBioManager {
     private var lastLastFMRequest: Date?
 
     private var tmdbReadAccessToken: String? {
-        Bundle.main.object(forInfoDictionaryKey: "TMDB_READ_ACCESS_TOKEN") as? String
+        IntegrationKeys.value(.tmdbReadToken)
     }
 
     private var lastfmApiKey: String? {
-        Bundle.main.object(forInfoDictionaryKey: "LASTFM_API_KEY") as? String
+        IntegrationKeys.value(.lastFMAPIKey)
     }
 
     var isArtistInfoFetchEnabled: Bool {
