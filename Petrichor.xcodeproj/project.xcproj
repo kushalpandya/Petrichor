@@ -65,6 +65,8 @@
           "target": "Petrichor",
           "exclusions": [
             "build-installer.sh",
+            "check-bundle-secrets.sh",
+            "pack-integration-keys.py",
           ],
         },
       ],
@@ -82,15 +84,24 @@
       "id": "550F4A0D2DB45B1A005F794E",
       "product": "Petrichor Dev.app",
       "product-type": "application",
-      "specialized-configurations": [
-        { "name": "Debug", "file": { "anchor": "Configuration", "relative-path": "Secrets.xcconfig" } },
-        { "name": "Dev", "file": { "anchor": "Configuration", "relative-path": "Secrets.xcconfig" } },
-        { "name": "Release", "file": { "anchor": "Configuration", "relative-path": "Secrets.xcconfig" } },
-      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
+        {
+          "kind": "script",
+          "name": "Pack Integration Keys",
+          "input-paths": [
+            "$(SRCROOT)/Scripts/pack-integration-keys.py",
+            "$(SRCROOT)/Configuration/Secrets.xcconfig.template",
+            "$(SRCROOT)/Configuration/Secrets.xcconfig",
+          ],
+          "output-paths": [
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/IntegrationKeys.bin",
+          ],
+          "shell": "/bin/sh",
+          "script": "/usr/bin/python3 -I \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_INPUT_FILE_2\" \"$SCRIPT_OUTPUT_FILE_0\"",
+        },
       ],
       "package-product-members": [
         {

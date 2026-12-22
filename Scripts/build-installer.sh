@@ -95,7 +95,7 @@ check_requirements() {
 }
 
 # Fail early if any key declared in Secrets.xcconfig.template is missing or blank
-# in Secrets.xcconfig (an unset build setting becomes an empty Info.plist string,
+# in Secrets.xcconfig (a blank key is packed as empty into IntegrationKeys.bin,
 # silently disabling the integration). Value correctness isn't checked.
 check_secrets() {
     local template="Configuration/Secrets.xcconfig.template"
@@ -126,8 +126,8 @@ check_secrets() {
     if [ -n "$missing" ]; then
         error "Secrets missing or blank in $secrets (declared in $template):"
         echo "$missing" >&2
-        error "An unset build setting becomes an empty Info.plist string and"
-        error "silently disables the integration. Fill these in before building."
+        error "A blank key silently disables its integration."
+        error "Fill these in before building."
         exit 1
     fi
 
@@ -294,6 +294,10 @@ EOF
     fi
     
     [ -d "$export_path/$APP_BUNDLE_NAME.app" ] || { error "Export failed"; return 1; }
+
+    Scripts/check-bundle-secrets.sh "$export_path/$APP_BUNDLE_NAME.app" Configuration/Secrets.xcconfig || {
+        error "Secrets are readable in the exported app"; return 1
+    }
 
     # Step 3: Notarize app (skip if bypassing)
     if [ "$BYPASS_NOTARY" = false ]; then
