@@ -140,37 +140,31 @@ struct TrackLyricsContent: View {
     private var lyricsContent: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: fontSize * 0.7) {
+                VStack(spacing: fontSize * 0.2) {
                     ForEach(Array(lyricLines.enumerated()), id: \.offset) { index, line in
                         let isActive = hasTimedLyrics && currentLineIndex == index
-                        let lyricText = line.text.isEmpty ? " " : line.text
+                        let isSeekable = hasTimedLyrics
+                            && !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-                        ZStack {
-                            Text(lyricText)
-                                .font(.system(size: fontSize))
-                                .foregroundColor(inactiveColor)
-                                .opacity(isActive ? 0.0 : 1.0)
-                                .accessibilityHidden(true)
-
-                            Text(lyricText)
-                                .font(.system(size: fontSize, weight: .bold))
-                                .foregroundColor(activeColor)
-                                .opacity(isActive ? 1.0 : 0.0)
-                                .accessibilityHidden(true)
-                                .allowsHitTesting(false)
+                        LyricLineRow(
+                            text: line.text,
+                            isActive: isActive,
+                            isSeekable: isSeekable,
+                            fontSize: fontSize,
+                            activeColor: activeColor,
+                            inactiveColor: inactiveColor
+                        ) {
+                            playbackManager.seekTo(time: max(0, line.startTime))
                         }
-                        .scaleEffect(isActive ? 1.05 : 1.0)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(6)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(lyricText)
                         .id(index)
-                        .animation(.smooth(duration: 0.25), value: isActive)
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
-                .textSelection(.enabled)
+                .if(!hasTimedLyrics) { view in
+                    view.textSelection(.enabled)
+                }
             }
             .scrollIndicators(.never)
             .onChange(of: currentLineIndex) { _, newIndex in
@@ -260,5 +254,77 @@ struct TrackLyricsContent: View {
         if newIndex != currentLineIndex {
             currentLineIndex = newIndex
         }
+    }
+}
+
+// MARK: - Lyric Line Row
+
+private struct LyricLineRow: View {
+    let text: String
+    let isActive: Bool
+    let isSeekable: Bool
+    let fontSize: CGFloat
+    let activeColor: Color
+    let inactiveColor: Color
+    let onSeek: () -> Void
+
+    @State private var isHovered = false
+
+    private var displayText: String {
+        text.isEmpty ? " " : text
+    }
+
+    private var highlightHover: Bool {
+        isSeekable && isHovered
+    }
+
+    var body: some View {
+        if isSeekable {
+            Button(action: onSeek) {
+                rowContainer
+                    .background(
+                        RoundedRectangle(cornerRadius: fontSize * 0.5, style: .continuous)
+                            .fill(highlightHover ? activeColor.opacity(0.08) : .clear)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+            .animation(.easeInOut(duration: 0.15), value: isHovered)
+            .accessibilityLabel(displayText)
+            .accessibilityHint(String(localized: "Seek to this line"))
+            .accessibilityAddTraits(isActive ? .isSelected : [])
+        } else {
+            rowContainer
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(displayText)
+        }
+    }
+
+    private var rowContainer: some View {
+        ZStack {
+            Text(displayText)
+                .font(.system(size: fontSize))
+                .foregroundColor(highlightHover ? activeColor : inactiveColor)
+                .opacity(isActive ? 0.0 : 1.0)
+                .accessibilityHidden(true)
+
+            Text(displayText)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundColor(activeColor)
+                .opacity(isActive ? 1.0 : 0.0)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+        .scaleEffect(isActive ? 1.05 : 1.0)
+        .multilineTextAlignment(.center)
+        .lineSpacing(6)
+        .animation(.smooth(duration: 0.25), value: isActive)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, fontSize * 0.75)
+        .padding(.vertical, fontSize * 0.25)
     }
 }
