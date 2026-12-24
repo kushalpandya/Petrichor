@@ -64,6 +64,8 @@ enum Icons {
     static let arrowClockwiseCircle = "arrow.clockwise.circle"
     static let globe = "globe"
     static let paintpalette = "paintpalette"
+    static let textSizeSmaller = "textformat.size.smaller"
+    static let textSizeLarger = "textformat.size.larger"
 
     // Entity Icons
     static let personFill = "person.fill"

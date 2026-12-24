@@ -4919,6 +4919,12 @@
         }
       }
     },
+    "Make Lyrics Larger" : {
+      "comment" : "Tooltip for the button, overlaid on the lyrics view, that increases the lyrics text size."
+    },
+    "Make Lyrics Smaller" : {
+      "comment" : "Tooltip for the button, overlaid on the lyrics view, that decreases the lyrics text size."
+    },
     "Manually" : {
       "localizations" : {
         "zh-Hans" : {
