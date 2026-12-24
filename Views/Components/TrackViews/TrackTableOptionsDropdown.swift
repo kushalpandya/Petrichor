@@ -17,6 +17,7 @@ enum TrackSortField: String, CaseIterable {
     case dateAdded
     case playCount
     case lastPlayedDate
+    case rating
     case custom
 
     var displayName: String {
@@ -35,6 +36,7 @@ enum TrackSortField: String, CaseIterable {
         case .dateAdded:      return String(localized: "Date added")
         case .playCount:      return String(localized: "Play count")
         case .lastPlayedDate: return String(localized: "Last played")
+        case .rating:         return String(localized: "Rating")
         case .custom:         return String(localized: "Custom")
         }
     }
@@ -55,19 +57,19 @@ enum TrackSortField: String, CaseIterable {
             .dateAdded: KeyPathComparator(\Track.dateAdded, order: ascending ? .forward : .reverse),
             .playCount: KeyPathComparator(\Track.playCount, order: ascending ? .forward : .reverse),
             .lastPlayedDate: KeyPathComparator(\Track.sortableLastPlayedDate, order: ascending ? .forward : .reverse),
+            .rating: KeyPathComparator(\Track.sortableRating, order: ascending ? .forward : .reverse),
             .custom: KeyPathComparator(\Track.sortableDateAdded, order: .forward)
         ]
 
         return sortComparators[self] ?? KeyPathComparator(\Track.title, order: ascending ? .forward : .reverse)
     }
 
-    /// User-selectable sort fields. Hidden smart-playlist sort keys like play count and
-    /// last played remain supported internally, but are omitted because the table has no
-    /// matching visible columns for them.
+    /// User-selectable sort fields, each backed by a column the table can show.
     static var sortFields: [TrackSortField] {
         [
             .trackNumber, .discNumber, .favorite, .title, .artist, .album, .genre,
-            .year, .composer, .filename, .duration, .dateAdded
+            .year, .composer, .filename, .duration, .dateAdded,
+            .playCount, .lastPlayedDate, .rating
         ]
     }
 
