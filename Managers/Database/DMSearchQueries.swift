@@ -97,27 +97,14 @@ extension DatabaseManager {
 
     // MARK: - Helper Methods
     
-    /// FTS query builder with support for handling special characters
+    /// Builds an FTS5 query for tracks that contain every word, each of which may be incomplete
     private func buildFTS5Query(_ searchText: String) -> String {
-        let tokens = searchText.split(separator: " ").map { String($0) }
-        
-        let processedTokens = tokens.map { token -> String in
-            let tokenStr = String(token)
-            
-            let problematicChars = CharacterSet(charactersIn: "\"*^:()[]{}~-")
-            
-            if tokenStr.rangeOfCharacter(from: problematicChars) != nil {
-                let escaped = tokenStr.replacingOccurrences(of: "\"", with: "\"\"")
-                return "\"\(escaped)\""
-            } else if tokenStr.contains(".") {
-                let escaped = tokenStr.replacingOccurrences(of: "\"", with: "\"\"")
-                return "\"\(escaped)\" OR \"\(escaped)\"*"
-            } else {
-                return "\(tokenStr)*"
-            }
-        }
-        
-        return processedTokens.joined(separator: " AND ")
+        // Words are quoted because FTS5 treats most punctuation as syntax and fails on `It's` or `AC/DC`.
+        // They are joined with a space, not AND, so that `&` in `Stills & Nash` is skipped instead of matching nothing.
+        searchText
+            .split(whereSeparator: \.isWhitespace)
+            .map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"*" }
+            .joined(separator: " ")
     }
     
     /// Generate SQL placeholders for IN clause
