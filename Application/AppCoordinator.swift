@@ -26,7 +26,11 @@ class AppCoordinator: ObservableObject {
         playlistManager.setAudioPlayer(playbackManager)
         playlistManager.setLibraryManager(libraryManager)
         playbackManager.connectRemoteCommandCenter()
-        menuBarManager = MenuBarManager(playbackManager: playbackManager, playlistManager: playlistManager)
+        menuBarManager = MenuBarManager(
+            playbackManager: playbackManager,
+            playlistManager: playlistManager,
+            libraryManager: libraryManager
+        )
         scrobbleManager = ScrobbleManager()
 
         Self.shared = self

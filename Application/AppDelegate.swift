@@ -428,6 +428,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     static func registerUserDefaultsDefaults() {
         let defaults: [String: Any] = [
             "closeToMenubar": true,
+            "showMenuBarLyrics": false,
             "startAtLogin": false,
             "hideDuplicateTracks": true,
             "automaticUpdatesEnabled": true,
