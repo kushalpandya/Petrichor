@@ -25,6 +25,9 @@ struct GeneralTabView: View {
 
     @AppStorage("closeToMenubar")
     private var closeToMenubar = true
+
+    @AppStorage("showMenuBarLyrics")
+    private var showMenuBarLyrics = false
     
     @AppStorage("hideDuplicateTracks")
     private var hideDuplicateTracks: Bool = true
@@ -39,6 +42,8 @@ struct GeneralTabView: View {
                     .help("Starts app on login")
                 Toggle("Keep running in menubar on close", isOn: $closeToMenubar)
                     .help("Keeps the app running in the menubar even after closing")
+                Toggle("Show lyrics in menu bar", isOn: $showMenuBarLyrics)
+                    .help("Displays synchronized lyrics for the current track in the macOS menu bar")
                 Toggle("Hide duplicate songs", isOn: $hideDuplicateTracks)
                     .help("Shows only the highest quality version in the library; explicit playlist entries remain visible")
                     .onChange(of: hideDuplicateTracks) {
